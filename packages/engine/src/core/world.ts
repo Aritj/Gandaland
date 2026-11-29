@@ -37,6 +37,8 @@ export interface WorldConfig {
   assistWindow: number;
   /** Knockback multiplier that grows with (non-hazard) damage taken. */
   knockbackGrowth: { enabled: boolean; perDamage: number; max: number };
+  /** Apply terrain damage. Off in client-side prediction worlds. */
+  hazards: boolean;
   seed?: number;
 }
 
@@ -47,6 +49,7 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   killCreditWindow: 6,
   assistWindow: 8,
   knockbackGrowth: { enabled: false, perDamage: 0.01, max: 3 },
+  hazards: true,
 };
 
 export interface DamageEvent {
@@ -285,7 +288,7 @@ export class World {
     this.resolveCollisions(units);
 
     for (const u of units) {
-      if (!u.alive) continue;
+      if (!u.alive || !this.config.hazards) continue;
       const t = this.terrain.sample(u.pos);
       if (t.type.damagePerSecond > 0) {
         this.dealDamage(u, t.type.damagePerSecond * dt, { cause: `hazard:${t.id}` });

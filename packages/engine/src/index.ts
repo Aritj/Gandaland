@@ -11,3 +11,8 @@ export * from './map/terrain.js';
 export * from './map/spawns.js';
 export * from './physics/movement.js';
 export * from './physics/collision.js';
+export * from './net/protocol.js';
+export * from './net/snapshot.js';
+export * from './net/interpolation.js';
+export * from './net/prediction.js';
+export * from './mode/match.js';

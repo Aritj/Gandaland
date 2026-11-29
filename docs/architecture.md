@@ -2,13 +2,13 @@
 
 ## Layers
 
-| Package                | Knows about                               | Must not know about           |
-| ---------------------- | ----------------------------------------- | ----------------------------- |
-| `engine`               | units, physics, terrain, teams            | any game mode, DOM, Node      |
-| `client-kit`           | engine, PixiJS, DOM                       | any game mode                 |
-| `modes/<id>`           | engine (+ client-kit in its client entry) | other modes, server internals |
-| `server` (milestone 2) | engine, mode registry                     | rendering                     |
-| `client`               | everything, via registries                |                               |
+| Package      | Knows about                               | Must not know about           |
+| ------------ | ----------------------------------------- | ----------------------------- |
+| `engine`     | units, physics, terrain, teams, protocol  | any game mode, DOM, Node      |
+| `client-kit` | engine, PixiJS, DOM                       | any game mode                 |
+| `modes/<id>` | engine (+ client-kit in its client entry) | other modes, server internals |
+| `server`     | engine, mode registry                     | rendering                     |
+| `client`     | everything, via registries                |                               |
 
 Adding a mode is a new folder under `packages/modes/` plus one line in each registry. The engine
 and other modes are not touched.
@@ -47,3 +47,33 @@ Simulation and rendering are separate. Every entity has a `renderKey`. The `Rend
 keys to `RenderComponent`s, which create per-entity views, and modes register their own keys.
 `EntityLayer` interpolates between the previous and current tick for smooth motion at any frame
 rate. `TerrainRenderer` draws any map from its data.
+
+## Networking
+
+All of it is in `engine/src/net/` (pure logic, unit-tested), the server's `MatchRunner`, and the
+client's `OnlineGame`.
+
+- **Protocol** (`protocol.ts`): one file. Client messages are Zod-validated discriminated
+  unions, size-capped at 4 KB. Server messages are typed. Mode-specific messages use the
+  `modeMessage { modeId, name, payload }` envelope, so modes never touch the core protocol.
+- **Authority**: the server runs the simulation at a fixed 30 Hz. Clients send only inputs.
+  The server validates them (schema, rate limit, alive state) and applies them to the unit
+  the player controls.
+- **Inputs**: the client sends `input { seq, cmd? }` once per client tick, whether or not there
+  is a command. The server applies exactly one per tick (two if a backlog builds) and echoes
+  the last applied `seq` as `ack` in each snapshot. That makes the server's state comparable
+  1:1 with the client's prediction history.
+- **Snapshots**: per player, every tick by default: all entities (rounded numbers), terrain
+  only when it changed for that player, gameplay events (damage, deaths), and the mode's
+  per-player state. Per-player visibility filtering (invisibility) hooks into the runner's
+  snapshot step.
+- **Prediction** (`prediction.ts`): the local wizard is simulated with the same engine code in
+  a private world that holds only static geometry. On each snapshot, if `history[ack]` differs
+  from the server (knockback, bumping into other players), the client adopts the server state
+  and replays the unacknowledged inputs. The visual jump is smoothed out over ~100 ms.
+- **Interpolation** (`interpolation.ts`): other entities render about 100 ms in the past,
+  blended between the two snapshots around a smoothed estimate of the server tick. Teleports
+  and respawns snap instead of sliding.
+- **Physics config** travels in `match.start`, so prediction always matches the server's
+  mode-specific settings. The map JSON travels too, so clients can play maps they don't have
+  bundled.

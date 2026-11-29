@@ -41,6 +41,10 @@ export class Teams {
     this.defs.set(team.id, team);
   }
 
+  remove(id: TeamId): void {
+    this.defs.delete(id);
+  }
+
   get(id: TeamId): TeamDef | undefined {
     return this.defs.get(id);
   }
