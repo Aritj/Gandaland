@@ -1058,6 +1058,34 @@ input[type='checkbox'] {
   min-width: 120px;
 }
 
+/* ---------- tooltips (client-kit attachTooltip) ---------- */
+
+.gl-tooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: 280px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #e7e5e4;
+  background: rgba(12, 8, 7, 0.96);
+  border: 1px solid #57534e;
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.gl-tooltip b {
+  display: block;
+  font-size: 14px;
+  color: #fde68a;
+}
+
+.gl-tooltip .sub {
+  margin: 2px 0 4px;
+  color: var(--muted);
+}
+
 /* ---------- Sandbox panel ---------- */
 
 .sandbox-panel {

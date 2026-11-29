@@ -1,5 +1,5 @@
-import type { ClientModeContext, ModeHud } from '@gandaland/client-kit';
-import type { AbilityDefinition } from '@gandaland/engine';
+import { attachTooltip, type ClientModeContext, type ModeHud } from '@gandaland/client-kit';
+import { statsAt, type AbilityDefinition } from '@gandaland/engine';
 import { LAVA_SPELLS } from '@gandaland/mode-lava-arena';
 import { SANDBOX_LIMITS, SANDBOX_MESSAGES, type SandboxState } from '../tools.js';
 
@@ -42,6 +42,8 @@ export function createSandboxHud(ctx: ClientModeContext): ModeHud {
   let state: SandboxState | null = null;
   let tool: Tool = null;
   let shownKey = '';
+  /** Tooltips on the current rows (detached when the panel is rebuilt). */
+  let tooltips: (() => void)[] = [];
 
   const send = (name: string, payload?: unknown): void => ctx.sendModeMessage(name, payload);
   const setTool = (next: Tool): void => {
@@ -62,7 +64,13 @@ export function createSandboxHud(ctx: ClientModeContext): ModeHud {
     const level = slots[slot]?.level ?? 0;
     const full = slots.filter((s) => s).length >= SANDBOX_LIMITS.maxSlots;
     const row = el('div', `sb-spell${level > 0 ? ' owned' : ''}`);
-    row.title = def.description;
+    tooltips.push(
+      attachTooltip(row, () => ({
+        title: level > 0 ? `${def.name} · level ${level}` : def.name,
+        subtitle: def.description,
+        lines: def.describe?.(statsAt(def, Math.max(1, level))) ?? [],
+      })),
+    );
     row.append(el('span', 'sb-icon', def.icon), el('span', 'sb-name', def.name));
     row.append(
       el('kbd', level > 0 ? '' : 'empty', level > 0 ? (ctx.abilityKeys[slot] ?? '?') : ''),
@@ -87,6 +95,11 @@ export function createSandboxHud(ctx: ClientModeContext): ModeHud {
     return row;
   }
 
+  function detachTooltips(): void {
+    for (const fn of tooltips) fn();
+    tooltips = [];
+  }
+
   function render(): void {
     if (!state) return;
     const slots = ctx.abilities();
@@ -98,6 +111,7 @@ export function createSandboxHud(ctx: ClientModeContext): ModeHud {
     ]);
     if (key === shownKey) return;
     shownKey = key;
+    detachTooltips();
     panel.replaceChildren();
 
     panel.append(el('h3', '', 'Sandbox'));
@@ -161,6 +175,7 @@ export function createSandboxHud(ctx: ClientModeContext): ModeHud {
     },
     destroy() {
       window.removeEventListener('keydown', onKey);
+      detachTooltips();
       respawn.remove();
       panel.remove();
     },

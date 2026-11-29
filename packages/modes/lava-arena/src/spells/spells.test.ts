@@ -213,6 +213,16 @@ describe('shop spells', () => {
     expect(effects.some((e) => e.kind === 'meteor')).toBe(true);
   });
 
+  it('Meteor can be cast anywhere on the map', () => {
+    const { world, wizard, cast, at } = arena();
+    const me = wizard(400, 800, 'red');
+    expect(cast(me, 'meteor', at(1450, 1300))).toBeNull(); // over 1000 away
+    expect([...world.zones()][0]?.pos).toEqual({ x: 1450, y: 1300 });
+    world.abilities.resetCooldowns(me);
+    cast(me, 'meteor', at(5000, -50)); // off the map: lands on its edge
+    expect([...world.zones()][1]?.pos).toEqual({ x: 1600, y: 0 });
+  });
+
   it('Gravity Well drags enemies inside toward its center, not the caster', () => {
     const { wizard, cast, at, run } = arena();
     const me = wizard(500, 800, 'red'); // 150 from the center: inside, but immune

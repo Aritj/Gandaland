@@ -1,14 +1,42 @@
 import { Container, Graphics } from 'pixi.js';
-import { STATUS_TAGS, isObstacle, isUnit, type Entity, type Vec2 } from '@gandaland/engine';
+import {
+  STATUS_TAGS,
+  isObstacle,
+  isUnit,
+  timeLeftFraction,
+  type Entity,
+  type Vec2,
+} from '@gandaland/engine';
 import type { EntityView, RenderComponent, RenderContext } from './render-registry.js';
 
 const NEUTRAL_COLOR = 0x9ca3af;
+const STATUS_BAR_COLOR = 0x93c5fd;
+
+/**
+ * A countdown bar (HP-bar style) centered at (0, y): `frac` of it filled. Used for timed
+ * statuses under units, and by modes for zones and links.
+ */
+export function drawCountdownBar(
+  g: Graphics,
+  y: number,
+  width: number,
+  frac: number,
+  color = STATUS_BAR_COLOR,
+  height = 4,
+): void {
+  g.rect(-width / 2, y, width, height).fill({ color: 0x000000, alpha: 0.7 });
+  g.rect(-width / 2, y, width * Math.max(0, Math.min(1, frac)), height).fill(color);
+}
 
 function teamColor(entity: Entity, ctx: RenderContext): number {
   return entity.teamId ? (ctx.teams.get(entity.teamId)?.color ?? NEUTRAL_COLOR) : NEUTRAL_COLOR;
 }
 
-/** Generic unit: body, facing marker, HP bar, hit flash, ally outline. Modes can replace it. */
+/**
+ * Generic unit: body, facing marker, HP bar with a countdown bar per timed status above it,
+ * hit flash, ally outline. Hidden units (only allies receive them) are drawn see-through.
+ * Modes can wrap or replace it.
+ */
 export const unitRenderer: RenderComponent = {
   create(): EntityView {
     const root = new Container();
@@ -59,6 +87,14 @@ export const unitRenderer: RenderComponent = {
         bar.clear();
         bar.rect(-w / 2, -r - 16, w, 6).fill({ color: 0x000000, alpha: 0.7 });
         bar.rect(-w / 2, -r - 16, w * frac, 6).fill(hpColor);
+        // Timed statuses count down in thin bars stacked above the HP bar.
+        let y = -r - 22;
+        for (const s of entity.statuses) {
+          if (!Number.isFinite(s.expiresAt)) continue;
+          const left = timeLeftFraction(s.appliedAt, s.expiresAt);
+          drawCountdownBar(bar, y, w, left, s.color ?? undefined, 5);
+          y -= 6;
+        }
       },
     };
   },

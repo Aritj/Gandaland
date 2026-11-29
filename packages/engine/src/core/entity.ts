@@ -62,6 +62,8 @@ export interface StatusEffect {
   tags: readonly string[];
   /** Removed (reason "cast") when the unit casts an ability. */
   breaksOnCast: boolean;
+  /** 0xRRGGBB for the countdown bar clients draw under the unit (null: default color). */
+  color: number | null;
   hooks: StatusHooks;
 }
 
@@ -72,6 +74,8 @@ export interface StatusOptions {
   source?: EntityBase | null;
   tags?: readonly string[];
   breaksOnCast?: boolean;
+  /** Countdown bar color, usually the ability's color. */
+  color?: number;
   hooks?: StatusHooks;
 }
 

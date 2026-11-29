@@ -9,7 +9,6 @@ import {
 } from '@gandaland/engine';
 
 export interface MeteorStats extends BaseAbilityStats {
-  range: number;
   radius: number;
   /** Seconds between the warning marker appearing and the impact. */
   delay: number;
@@ -17,31 +16,38 @@ export interface MeteorStats extends BaseAbilityStats {
   knockback: number;
 }
 
-/** Delayed area blast: a warning marker appears, then the meteor lands and throws everyone out. */
+/**
+ * Delayed area blast anywhere on the map (no range limit): a warning marker appears, then the
+ * meteor lands and throws everyone under it outward.
+ */
 export const meteor = defineAbility<MeteorStats>({
   id: 'meteor',
   name: 'Meteor',
   description:
-    'Call a meteor down on a spot. After a short warning it lands, hurling everyone caught under it outward.',
+    'Call a meteor down anywhere on the map. After a short warning it lands, hurling everyone caught under it outward.',
   icon: '☄️',
   color: 0xef4444,
-  targeting: 'point',
+  targeting: 'point', // no `range` in the stats: castable anywhere
   cost: 14,
   upgradeCosts: [7, 9, 11, 13],
   levels: [
-    { cooldown: 12, range: 600, radius: 110, delay: 1.3, damage: 14, knockback: 820 },
-    { cooldown: 11.5, range: 640, radius: 120, delay: 1.25, damage: 16, knockback: 870 },
-    { cooldown: 11, range: 680, radius: 130, delay: 1.2, damage: 18, knockback: 920 },
-    { cooldown: 10.5, range: 720, radius: 140, delay: 1.15, damage: 20, knockback: 970 },
-    { cooldown: 10, range: 760, radius: 150, delay: 1.1, damage: 22, knockback: 1020 },
+    { cooldown: 12, radius: 110, delay: 1.3, damage: 14, knockback: 820 },
+    { cooldown: 11.5, radius: 120, delay: 1.25, damage: 16, knockback: 870 },
+    { cooldown: 11, radius: 130, delay: 1.2, damage: 18, knockback: 920 },
+    { cooldown: 10.5, radius: 140, delay: 1.15, damage: 20, knockback: 970 },
+    { cooldown: 10, radius: 150, delay: 1.1, damage: 22, knockback: 1020 },
   ],
   onCast({ world, caster, abilityId, cause }, target, s) {
     if (target.kind !== 'point') return;
+    const { width, height } = world.map.size;
     world.spawnZone({
       owner: caster,
       abilityId,
       renderKey: 'meteor-marker',
-      pos: target.point,
+      pos: {
+        x: Math.min(Math.max(target.point.x, 0), width),
+        y: Math.min(Math.max(target.point.y, 0), height),
+      },
       radius: s.radius,
       lifetime: s.delay,
       hooks: {
@@ -66,7 +72,6 @@ export const meteor = defineAbility<MeteorStats>({
     `Damage ${s.damage}`,
     `Knockback ${s.knockback}`,
     `Delay ${s.delay}s`,
-    `Range ${s.range}`,
     `Cooldown ${s.cooldown}s`,
   ],
 });

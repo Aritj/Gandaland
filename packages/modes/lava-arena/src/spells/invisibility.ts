@@ -33,6 +33,7 @@ export const invisibility = defineAbility<InvisibilityStats>({
       source: caster,
       tags: [STATUS_TAGS.hidden],
       breaksOnCast: true,
+      color: 0xe2e8f0,
     });
   },
   describe: (s) => [`Duration ${s.duration}s`, `Cooldown ${s.cooldown}s`],

@@ -34,6 +34,7 @@ export const thrust = defineAbility<ThrustStats>({
       duration: s.range / s.speed,
       source: caster,
       tags: ['dashing'],
+      color: 0xf43f5e,
       hooks: {
         onTick(w, unit) {
           // Moving by knockback velocity means walking is suppressed while dashing.

@@ -357,6 +357,7 @@ export class World {
       expiresAt: this.time + opts.duration,
       tags: opts.tags ?? [],
       breaksOnCast: opts.breaksOnCast ?? false,
+      color: opts.color ?? null,
       hooks: opts.hooks ?? {},
     };
     unit.statuses.push(status);

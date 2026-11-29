@@ -7,4 +7,5 @@ export * from './render/default-renderers.js';
 export * from './render/effects.js';
 export * from './hud/debug-overlay.js';
 export * from './hud/ability-bar.js';
+export * from './hud/tooltip.js';
 export * from './mode/client-mode.js';

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { testMap } from '../test-utils.js';
-import { snapshotEntities } from '../net/snapshot.js';
+import { entityFromSnapshot, snapshotEntities, timeLeftFraction } from '../net/snapshot.js';
+import { isUnit } from './entity.js';
 import { Teams, FRIENDLY_FIRE } from '../teams/teams.js';
 import { AbilityRegistry, defineAbility } from '../abilities/ability.js';
 import { World } from './world.js';
@@ -219,6 +220,18 @@ describe('snapshotEntities', () => {
     });
     expect(forRed.some((e) => e.kind === 'link')).toBe(true);
     expect(snapshotEntities(w)).toHaveLength(forRed.length); // no viewer: everything
+  });
+
+  it('sends status timing and bar color, and clients read the fraction left', () => {
+    const w = makeWorld();
+    const u = w.spawnUnit({ pos: { x: 500, y: 500 }, teamId: 'red' });
+    w.addStatus(u, { id: 'shield', duration: 2, color: 0x22d3ee });
+    run(w, 0.5);
+    const snap = snapshotEntities(w).find((e) => e.id === u.id);
+    expect(snap).toMatchObject({ st: [{ id: 'shield', left: 1.5, dur: 2, c: 0x22d3ee }] });
+    const client = entityFromSnapshot(snap!);
+    const status = isUnit(client) ? client.statuses[0] : undefined;
+    expect(status && timeLeftFraction(status.appliedAt, status.expiresAt)).toBeCloseTo(0.75);
   });
 
   it('sends zone timing as seconds left of the total', () => {

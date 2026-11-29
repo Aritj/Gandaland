@@ -36,6 +36,7 @@ export const spellShield = defineAbility<SpellShieldStats>({
       id: 'spell-shield',
       duration: s.duration,
       source: caster,
+      color: 0x22d3ee,
       hooks: {
         interceptProjectile(w, unit, _status, p) {
           if (!w.isEnemy(p, unit)) return false;

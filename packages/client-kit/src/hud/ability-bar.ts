@@ -1,4 +1,5 @@
 import { statsAt, type AbilityRegistry, type AbilitySlotSnapshot } from '@gandaland/engine';
+import { attachTooltip, type TooltipContent } from './tooltip.js';
 
 const css = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
 
@@ -10,6 +11,8 @@ export class AbilityBar {
   readonly el: HTMLDivElement;
   private readonly slots: HTMLDivElement[] = [];
   private shownIds: (string | null)[] = [];
+  private readonly tips: (TooltipContent | null)[] = [];
+  private readonly detach: (() => void)[] = [];
 
   constructor(
     parent: HTMLElement,
@@ -29,6 +32,8 @@ export class AbilityBar {
         e.stopPropagation();
         onActivate(i);
       });
+      this.tips.push(null);
+      this.detach.push(attachTooltip(slot, () => this.tips[i] ?? null));
       this.slots.push(slot);
       this.el.appendChild(slot);
     });
@@ -49,6 +54,14 @@ export class AbilityBar {
       if (this.shownIds[i] !== (s ? `${s.id}:${s.level}` : null)) {
         this.shownIds[i] = s ? `${s.id}:${s.level}` : null;
         this.renderStatic(el, s, def);
+        this.tips[i] =
+          s && def
+            ? {
+                title: `${def.name} · level ${s.level}`,
+                subtitle: def.description,
+                lines: def.describe?.(statsAt(def, s.level)) ?? [],
+              }
+            : null;
       }
       el.classList.toggle('selected', selected === i);
       const cdEl = el.querySelector('.cd') as HTMLElement;
@@ -67,6 +80,7 @@ export class AbilityBar {
   }
 
   destroy(): void {
+    for (const fn of this.detach) fn();
     this.el.remove();
   }
 
@@ -81,11 +95,5 @@ export class AbilityBar {
     icon.textContent = def?.icon ?? (s ? '?' : '');
     el.style.borderColor = def ? css(def.color) : '';
     pips.textContent = s && def && def.levels.length > 1 ? '•'.repeat(s.level) : '';
-    if (s && def) {
-      const lines = def.describe?.(statsAt(def, s.level)) ?? [];
-      el.title = [`${def.name} (level ${s.level})`, def.description, ...lines].join('\n');
-    } else {
-      el.title = '';
-    }
   }
 }

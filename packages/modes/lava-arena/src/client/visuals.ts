@@ -1,5 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import {
+  drawCountdownBar,
   easeOut,
   unitRenderer,
   type EffectRegistry,
@@ -13,6 +14,7 @@ import {
   isProjectile,
   isUnit,
   isZone,
+  timeLeftFraction,
   type EffectEvent,
   type Projectile,
   type Vec2,
@@ -172,28 +174,36 @@ const gravityWellRenderer: RenderComponent = {
           g.stroke({ width: 3, color: 0xc4b5fd, alpha: 0.55 });
         }
         g.circle(0, 0, 10).fill({ color: 0x1e1b4b, alpha: 0.9 });
+        // Time left, under the vortex.
+        const left = timeLeftFraction(entity.createdAt, entity.expiresAt);
+        drawCountdownBar(g, r + 8, 70, left, 0xa78bfa, 5);
       },
     };
   },
 };
 
-/** A rope between the two ends of a link. */
+/** A rope between the two ends of a link, with its time left over the middle. */
 const tetherRopeRenderer: RenderComponent = {
   create(): EntityView {
     const root = new Container();
     root.zIndex = Z_LINK;
     const g = new Graphics();
-    root.addChild(g);
+    const timer = new Graphics();
+    root.addChild(g, timer);
     return {
       root,
       update(entity, _pos, ctx) {
         g.clear();
+        timer.clear();
         if (!isLink(entity)) return;
         const a = ctx.entity?.(entity.a);
         const b = ctx.entity?.(entity.b);
         if (!a || !b) return;
         g.moveTo(a.pos.x, a.pos.y).lineTo(b.pos.x, b.pos.y).stroke({ width: 5, color: 0x78350f });
         g.moveTo(a.pos.x, a.pos.y).lineTo(b.pos.x, b.pos.y).stroke({ width: 2, color: 0xfbbf24 });
+        timer.position.set((a.pos.x + b.pos.x) / 2, (a.pos.y + b.pos.y) / 2 - 14);
+        const left = timeLeftFraction(entity.createdAt, entity.expiresAt);
+        drawCountdownBar(timer, 0, 50, left, 0xfbbf24);
       },
     };
   },

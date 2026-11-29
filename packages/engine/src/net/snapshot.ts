@@ -48,11 +48,16 @@ export interface UnitSnapshot {
 export interface StatusSnapshot {
   id: string;
   tags: readonly string[];
+  left: number;
+  dur: number;
+  /** Countdown bar color, if the status has one. */
+  c?: number;
 }
 
 /**
- * Zones and links carry their timing as seconds `left` of a `dur` total. On clients their
- * `createdAt` / `expiresAt` are relative to the latest snapshot: 0 is "now".
+ * Statuses, zones and links carry their timing as seconds `left` of a `dur` total. On clients
+ * their start / `expiresAt` times are relative to the latest snapshot: 0 is "now", so the
+ * fraction left is `expiresAt / (expiresAt - start)` (see `timeLeftFraction`).
  */
 export interface ZoneSnapshot {
   kind: 'zone';
@@ -193,7 +198,15 @@ export function snapshotEntity(e: Entity, time = 0): EntitySnapshot {
   if (e.kind === 'unit') {
     return {
       ...(e.statuses.length > 0
-        ? { st: e.statuses.map((s) => ({ id: s.id, tags: [...s.tags] })) }
+        ? {
+            st: e.statuses.map((s) => ({
+              id: s.id,
+              tags: [...s.tags],
+              left: r2(Math.max(0, s.expiresAt - time)),
+              dur: r2(s.expiresAt - s.appliedAt),
+              ...(s.color !== null ? { c: s.color } : {}),
+            })),
+          }
         : {}),
       kind: 'unit',
       id: e.id,
@@ -262,17 +275,30 @@ export function applyUnitSnapshot(unit: Unit, s: UnitSnapshot): void {
   unit.statuses = (s.st ?? []).map(statusFromSnapshot);
 }
 
-/** Client-side stand-in for a status: id and tags only (behavior stays on the server). */
+/**
+ * Client-side stand-in for a status: id, tags, color and timing relative to the snapshot
+ * (behavior stays on the server).
+ */
 function statusFromSnapshot(s: StatusSnapshot): StatusEffect {
   return {
     id: s.id,
     tags: s.tags,
     sourceId: null,
-    appliedAt: 0,
-    expiresAt: Infinity,
+    appliedAt: -(s.dur - s.left),
+    expiresAt: s.left,
     breaksOnCast: false,
+    color: s.c ?? null,
     hooks: {},
   };
+}
+
+/**
+ * On clients: how much of a status / zone / link's time is left, from 1 (just started) to 0.
+ * Pass its start (`appliedAt` or `createdAt`) and `expiresAt`.
+ */
+export function timeLeftFraction(start: number, expiresAt: number): number {
+  const total = expiresAt - start;
+  return total > 0 ? Math.min(1, Math.max(0, expiresAt / total)) : 0;
 }
 
 /** A unit's ability slots with cooldowns, for its owner's ability bar. */
