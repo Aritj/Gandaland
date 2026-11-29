@@ -15,7 +15,7 @@ import type {
  * The one core protocol. Mode-specific messages travel inside the `modeMessage` envelope, so
  * modes never need to change this file. Bump PROTOCOL_VERSION on breaking changes.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 export const NET_LIMITS = {
   maxMessageBytes: 4096,
@@ -61,6 +61,11 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     protocol: z.number().int(),
     name: z.string().max(64),
     accessPassword: z.string().max(200).optional(),
+    /**
+     * The `resumeToken` from an earlier `welcome`: picks the same player back up (same id,
+     * lobby and match) if the server still holds it.
+     */
+    resume: z.string().max(64).optional(),
   }),
   z.object({ type: z.literal('ping'), t: finite }),
   /**
@@ -113,6 +118,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('lobby.setReady'), ready: z.boolean() }),
   z.object({ type: z.literal('lobby.setColor'), color: z.number().int().min(0).max(0xffffff) }),
   z.object({ type: z.literal('lobby.kick'), playerId: z.string().max(64) }),
+  /** Host only, in modes with `bots`; remove a bot with `lobby.kick`. */
+  z.object({ type: z.literal('lobby.addBot') }),
   z.object({ type: z.literal('lobby.transferHost'), playerId: z.string().max(64) }),
   z.object({ type: z.literal('lobby.start') }),
   z.object({ type: z.literal('lobby.endMatch') }),
@@ -146,6 +153,8 @@ export interface PlayerInfo {
   teamId: TeamId;
   /** 0xRRGGBB */
   color: number;
+  /** A computer player. */
+  bot?: boolean;
 }
 
 export type ErrorCode =
@@ -190,6 +199,10 @@ export interface LobbyMemberInfo {
   /** Assigned team slot (team format), null in FFA or if unassigned. */
   teamId: TeamId | null;
   ready: boolean;
+  /** Lost connection; the server is holding their place while they reconnect. */
+  away: boolean;
+  /** A computer player. */
+  bot: boolean;
 }
 
 export interface LobbyTeamInfo extends TeamDef {
@@ -243,7 +256,15 @@ export interface SnapshotMessage {
 }
 
 export type ServerMessage =
-  | { type: 'welcome'; playerId: PlayerId; protocol: number }
+  | {
+      type: 'welcome';
+      playerId: PlayerId;
+      protocol: number;
+      /** Secret for `hello.resume` after a dropped connection (keep it per browser tab). */
+      resumeToken: string;
+      /** True when this connection picked up an existing player. */
+      resumed: boolean;
+    }
   | { type: 'error'; code: ErrorCode; message: string; fatal: boolean }
   | { type: 'pong'; t: number }
   | {

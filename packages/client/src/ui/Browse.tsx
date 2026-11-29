@@ -19,6 +19,7 @@ export function Browse({ client }: { client: GameClient }) {
             change
           </button>
         </span>
+        <button onClick={() => (client.controlsOpen.value = true)}>Controls</button>
       </header>
 
       <div class="browse">

@@ -128,6 +128,7 @@ export const lavaArenaDefinition: GameModeDefinition<LavaArenaSettings> = {
   maxPlayers: LAVA_ARENA_MAX_PLAYERS,
   settings: lavaArenaSettings,
   abilities: LAVA_SPELLS,
+  bots: true,
   teamConfig(s) {
     if (s.format === 'ffa') return ffaTeamConfig(FRIENDLY_FIRE.full);
     return teamsTeamConfig({

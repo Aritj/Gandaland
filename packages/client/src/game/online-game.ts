@@ -37,6 +37,7 @@ import {
   EffectLayer,
   EffectRegistry,
   EntityLayer,
+  FloatingTextLayer,
   RenderRegistry,
   TerrainRenderer,
   easeOut,
@@ -48,7 +49,7 @@ import {
   type RenderContext,
 } from '@gandaland/client-kit';
 import type { ServerConnection } from '../net/connection.js';
-import { abilityKeys, quickCast, setQuickCast } from './controls.js';
+import { abilityKeys, keyLabel, onControlsChanged, quickCast, setQuickCast } from './controls.js';
 
 const NO_PREVIOUS = new Map<EntityId, Vec2>();
 const KILL_FEED_SECONDS = 6;
@@ -57,6 +58,7 @@ export interface OnlineGameOptions {
   isHost(): boolean;
   onEndMatch(): void;
   onLeave(): void;
+  openControls(): void;
 }
 
 /**
@@ -73,7 +75,8 @@ export class OnlineGame {
   private teams: Teams;
   private teamDefs: TeamDef[];
   private readonly players = new Map<PlayerId, PlayerInfo>();
-  private readonly keys = abilityKeys();
+  /** Spell hotkeys (rebindable in the Controls dialog, even mid-match). */
+  private keys = abilityKeys();
 
   private seq = 0;
   private readonly commands: Command[] = [];
@@ -94,6 +97,9 @@ export class OnlineGame {
   private readonly terrainView: TerrainRenderer;
   private readonly entities: EntityLayer;
   private readonly effects: EffectLayer;
+  private readonly floatingText = new FloatingTextLayer();
+  /** Lava (hazard) damage per unit, shown in chunks instead of every tick. */
+  private readonly hazardDamage = new Map<EntityId, number>();
   private readonly markers = new Graphics();
   private moveMarker: { pos: Vec2; age: number } | null = null;
 
@@ -131,16 +137,38 @@ export class OnlineGame {
       .register('unit', unitRenderer)
       .register('obstacle', obstacleRenderer);
     mode.registerRenderers(registry);
-    const effectRegistry = new EffectRegistry().register('cast-flash', {
-      duration: 0.25,
-      draw(g, e, t) {
-        g.circle(e.pos.x, e.pos.y, 18 + 22 * easeOut(t)).stroke({
-          width: 3,
-          color: 0xffffff,
-          alpha: 0.7 * (1 - t),
-        });
-      },
-    });
+    const effectRegistry = new EffectRegistry()
+      .register('cast-flash', {
+        duration: 0.25,
+        draw(g, e, t) {
+          g.circle(e.pos.x, e.pos.y, 18 + 22 * easeOut(t)).stroke({
+            width: 3,
+            color: 0xffffff,
+            alpha: 0.7 * (1 - t),
+          });
+        },
+      })
+      .register('unit-death', {
+        // A ring and a burst of sparks where a unit died (modes can override the kind).
+        duration: 0.7,
+        draw(g, e, t) {
+          const r = e.radius ?? 20;
+          const fade = 1 - t;
+          g.circle(e.pos.x, e.pos.y, r * (1 + 2 * easeOut(t))).stroke({
+            width: 4 * fade + 1,
+            color: 0xffffff,
+            alpha: fade,
+          });
+          for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * Math.PI * 2 + (e.pos.x % 1);
+            const d = r * (0.5 + 2.6 * easeOut(t));
+            g.circle(e.pos.x + Math.cos(a) * d, e.pos.y + Math.sin(a) * d, 4 * fade + 1).fill({
+              color: 0xfde68a,
+              alpha: fade,
+            });
+          }
+        },
+      });
     mode.registerEffects?.(effectRegistry);
     this.terrainView = new TerrainRenderer(
       this.predictor.world.terrain,
@@ -154,6 +182,7 @@ export class OnlineGame {
       this.markers,
       this.entities.root,
       this.effects.root,
+      this.floatingText.root,
     );
     app.stage.addChild(this.worldLayer);
 
@@ -162,7 +191,8 @@ export class OnlineGame {
     this.hud.className = 'game-hud';
     this.hud.innerHTML = `
       <div class="hud-help"><b class="title"></b> <span class="sub"></span><div class="lines"></div>
-        <label class="quick-cast"><input type="checkbox"> quick cast</label></div>
+        <label class="quick-cast"><input type="checkbox"> quick cast</label>
+        <button class="link controls">Controls…</button></div>
       <div class="hud-menu"><button class="end">End match</button><button class="leave">Leave</button></div>
       <div class="hud-killfeed"></div>
       <div class="hud-bottom"><div class="hud-abilities"></div>
@@ -173,7 +203,14 @@ export class OnlineGame {
     this.renderHints();
     const qc = this.q<HTMLInputElement>('.quick-cast input');
     qc.checked = quickCast();
-    qc.addEventListener('change', () => setQuickCast(qc.checked));
+    qc.addEventListener('change', () => {
+      qc.blur(); // keep spell keys working
+      setQuickCast(qc.checked);
+    });
+    this.q<HTMLButtonElement>('.controls').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement).blur();
+      opts.openControls();
+    });
     this.hpFill = this.q('.hud-hp > div');
     this.hpLabel = this.q('.hud-hp-label');
     this.killFeed = this.q('.hud-killfeed');
@@ -184,10 +221,22 @@ export class OnlineGame {
     this.q<HTMLButtonElement>('.leave').addEventListener('click', () => {
       if (window.confirm('Leave the match and the lobby?')) opts.onLeave();
     });
-    this.abilityBar = new AbilityBar(this.q('.hud-abilities'), this.keys, mode.abilities, (slot) =>
-      this.activateSlot(slot),
+    this.abilityBar = new AbilityBar(
+      this.q('.hud-abilities'),
+      this.keys.map(keyLabel),
+      mode.abilities,
+      (slot) => this.activateSlot(slot),
     );
     this.debug = new DebugOverlay(this.hud);
+    this.cleanups.push(
+      onControlsChanged(() => {
+        this.keys = abilityKeys();
+        this.abilityBar.setKeys(this.keys.map(keyLabel));
+        qc.checked = quickCast();
+        this.aiming = null;
+        this.renderHints();
+      }),
+    );
 
     // --- network
     this.cleanups.push(
@@ -222,7 +271,7 @@ export class OnlineGame {
         players: () => [...this.players.values()],
         localUnit: () => this.localUnit(),
         abilities: () => this.latest?.abilities ?? [],
-        abilityKeys: this.keys.map((k) => k.toUpperCase()),
+        abilityKeys: () => this.keys.map(keyLabel),
       }) ?? null;
 
     app.ticker.add(this.onTick);
@@ -349,7 +398,17 @@ export class OnlineGame {
       this.effects.spawn(ev);
       return;
     }
+    if (ev.type === 'damage') {
+      this.onDamage(ev, s);
+      return;
+    }
     if (ev.type !== 'death') return;
+    const dead = s.entities.find((e) => e.id === ev.unitId);
+    if (dead?.kind === 'unit') {
+      this.effects.spawn({ kind: 'unit-death', pos: { x: dead.x, y: dead.y }, radius: dead.r });
+      this.hazardDamage.delete(dead.id);
+      if (dead.id === s.you) this.camera.shake(14);
+    }
     const name = (id: EntityId | null): string => {
       const e = s.entities.find((x) => x.id === id);
       if (!e || e.kind !== 'unit') return 'the environment';
@@ -366,6 +425,30 @@ export class OnlineGame {
     this.killFeed.prepend(line);
     while (this.killFeed.childElementCount > 5) this.killFeed.lastElementChild?.remove();
     setTimeout(() => line.remove(), KILL_FEED_SECONDS * 1000);
+  }
+
+  /** Damage numbers: red when you're hit, yellow for your hits; lava shown in 5-point chunks. */
+  private onDamage(ev: Extract<GameEventSnapshot, { type: 'damage' }>, s: SnapshotMessage): void {
+    const target = s.entities.find((e) => e.id === ev.targetId);
+    if (target?.kind !== 'unit') return;
+    const pos = { x: target.x, y: target.y - target.r };
+    const mine = target.id === s.you;
+    if (ev.cause.startsWith('hazard:')) {
+      const total = (this.hazardDamage.get(target.id) ?? 0) + ev.amount;
+      if (total < 5) {
+        this.hazardDamage.set(target.id, total);
+        return;
+      }
+      this.hazardDamage.set(target.id, total - 5);
+      this.floatingText.spawn(pos, '5', { color: 0xfb923c, size: 18, life: 0.7 });
+      return;
+    }
+    const amount = Math.round(ev.amount);
+    if (amount <= 0) return;
+    const fromMe = ev.sourceId !== null && ev.sourceId === s.you;
+    const color = mine ? 0xf87171 : fromMe ? 0xfde047 : 0xe7e5e4;
+    this.floatingText.spawn(pos, String(amount), { color, size: 22 + Math.min(14, amount) });
+    if (mine) this.camera.shake(3 + Math.min(9, amount * 0.6));
   }
 
   // ---- frame --------------------------------------------------------------------------------
@@ -391,7 +474,7 @@ export class OnlineGame {
     const { width, height } = this.app.screen;
     const { size } = this.predictor.world.map;
     this.camera.fit(size.width, size.height, width, height);
-    this.camera.apply(width, height);
+    this.camera.apply(width, height, dt);
 
     const me = this.localUnit();
     const ctx: RenderContext = {
@@ -403,6 +486,7 @@ export class OnlineGame {
     this.terrainView.update(this.elapsed);
     this.entities.sync(visible, NO_PREVIOUS, 1, ctx);
     this.effects.update(dt, ctx);
+    this.floatingText.update(dt);
     this.drawMarkers(dt, me);
     this.updateHud(me);
     this.modeHud?.onFrame?.(dt);
@@ -521,7 +605,7 @@ export class OnlineGame {
   // ---- helpers ------------------------------------------------------------------------------
 
   private renderHints(): void {
-    const keys = this.keys.map((k) => k.toUpperCase());
+    const keys = this.keys.map(keyLabel);
     const hints: ControlHint[] = [
       { keys: ['Right-click'], text: 'move' },
       { keys: [keys.join(' ')], text: 'aim spell, then left-click' },
@@ -531,6 +615,7 @@ export class OnlineGame {
       { keys: ['F3'], text: 'network stats' },
     ];
     const lines = this.q('.lines');
+    lines.replaceChildren();
     for (const hint of hints) {
       const row = document.createElement('div');
       for (const key of hint.keys) {

@@ -413,6 +413,16 @@ input[type='checkbox'] {
   background: #14532d;
 }
 
+.tag.bot {
+  background: #1e3a5f;
+  color: #bfdbfe;
+}
+
+.tag.away {
+  background: #78350f;
+  color: #fde68a;
+}
+
 .member-menu {
   position: relative;
 }
@@ -740,6 +750,53 @@ input[type='checkbox'] {
 .quick-cast input {
   width: 14px;
   height: 14px;
+}
+
+.hud-help .controls {
+  pointer-events: auto;
+  padding: 0;
+  font-size: 12px;
+}
+
+/* ---------- Controls dialog ---------- */
+
+.controls .key-slots {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.controls .key-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+}
+
+.controls .key-slot kbd {
+  min-width: 2.2em;
+  padding: 2px 8px;
+  border: 1px solid #78716c;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  background: #292524;
+}
+
+.controls .key-slot.listening {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 1px #fbbf24;
+}
+
+.controls .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 6px;
+  cursor: pointer;
 }
 
 /* ---------- Lava Arena HUD ---------- */

@@ -1,11 +1,27 @@
-/** Local control preferences (per browser). A rebinding UI comes with the polish milestone. */
+/** Local control preferences (per browser), editable in the Controls dialog. */
 
 const KEYS_KEY = 'gandaland.abilityKeys';
 const QUICK_CAST_KEY = 'gandaland.quickCast';
+const CHANGED_EVENT = 'gandaland:controls';
 
 export const DEFAULT_ABILITY_KEYS = ['q', 'w', 'e', 'r', 'd', 'f'] as const;
 
-/** Hotkey per ability slot (index 0 = first slot). */
+/** Keys the game already uses for something else (lowercase `KeyboardEvent.key` values). */
+export const RESERVED_KEYS: ReadonlySet<string> = new Set([
+  'escape',
+  'tab',
+  's',
+  'f3',
+  'enter',
+  ' ',
+  'shift',
+  'control',
+  'alt',
+  'meta',
+  'capslock',
+]);
+
+/** Hotkey per ability slot (index 0 = first slot), as lowercase `KeyboardEvent.key` values. */
 export function abilityKeys(): string[] {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(KEYS_KEY) ?? 'null');
@@ -24,6 +40,7 @@ export function abilityKeys(): string[] {
 
 export function setAbilityKeys(keys: string[]): void {
   localStorage.setItem(KEYS_KEY, JSON.stringify(keys));
+  window.dispatchEvent(new Event(CHANGED_EVENT));
 }
 
 /** Quick cast: pressing the key casts at the cursor immediately (no left-click). */
@@ -33,4 +50,23 @@ export function quickCast(): boolean {
 
 export function setQuickCast(on: boolean): void {
   localStorage.setItem(QUICK_CAST_KEY, on ? '1' : '0');
+  window.dispatchEvent(new Event(CHANGED_EVENT));
+}
+
+/** Run `fn` whenever keys or quick cast change (e.g. a running match). Returns unsubscribe. */
+export function onControlsChanged(fn: () => void): () => void {
+  window.addEventListener(CHANGED_EVENT, fn);
+  return () => window.removeEventListener(CHANGED_EVENT, fn);
+}
+
+/** How a key is shown: "Q", "1", "ArrowUp" → "↑", "PageDown". */
+export function keyLabel(key: string): string {
+  const arrows: Record<string, string> = {
+    arrowup: '↑',
+    arrowdown: '↓',
+    arrowleft: '←',
+    arrowright: '→',
+  };
+  if (arrows[key]) return arrows[key];
+  return key.length === 1 ? key.toUpperCase() : key.charAt(0).toUpperCase() + key.slice(1);
 }

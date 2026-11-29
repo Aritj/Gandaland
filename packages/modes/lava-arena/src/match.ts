@@ -39,6 +39,19 @@ interface Wallet {
   income: LavaIncome | null;
 }
 
+/** What bots buy between rounds, in order of preference (spells they know how to use). */
+const BOT_WISH_LIST = [
+  'fireball',
+  'homing-orb',
+  'shockwave',
+  'meteor',
+  'blink',
+  'lightning',
+  'gravity-well',
+  'boomerang',
+  'spell-shield',
+];
+
 type SharedState = Omit<LavaModeState, 'you'>;
 
 /**
@@ -135,6 +148,13 @@ export class LavaArenaMatch implements MatchController {
         },
         shop: {
           duration: r.shopSeconds,
+          onEnter: () => {
+            for (const p of this.roster) {
+              if (!p.bot) continue;
+              this.botShop(p.id);
+              this.shopReady.add(p.id); // bots never hold up the next round
+            }
+          },
           onExit: () => this.shopReady.clear(),
           onTick: () => {
             if (this.roster.every((p) => this.shopReady.has(p.id))) this.phases.go('countdown');
@@ -265,6 +285,21 @@ export class LavaArenaMatch implements MatchController {
     if (offer.kind === 'buy') this.world.abilities.grant(unit, offer.slot, def.id);
     else this.world.abilities.upgrade(unit, offer.slot);
     wallet.gold -= offer.cost;
+  }
+
+  /** One pass down the bots' wish list, buying or upgrading whatever it can afford. */
+  private botShop(playerId: PlayerId): void {
+    const unit = this.units.get(playerId);
+    const wallet = this.wallets.get(playerId);
+    if (!unit || !wallet) return;
+    for (const id of BOT_WISH_LIST) {
+      const def = LAVA_SPELLS.get(id);
+      if (!def) continue;
+      const offer = shopOffer(def, unit.abilities, wallet.gold, this.config.economy.maxSpells);
+      if ((offer.kind === 'buy' || offer.kind === 'upgrade') && offer.affordable) {
+        this.buy(playerId, id, offer.toLevel);
+      }
+    }
   }
 
   // ---- rounds --------------------------------------------------------------------------------

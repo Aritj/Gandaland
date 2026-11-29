@@ -1,5 +1,6 @@
 import type { AbilityRegistry } from '../abilities/ability.js';
-import type { TeamId } from '../core/ids.js';
+import type { PlayerId, TeamId } from '../core/ids.js';
+import type { BotBrain } from './bot.js';
 import { Registry } from '../core/registry.js';
 import type { PlayerInfo } from '../net/protocol.js';
 import { FRIENDLY_FIRE, type FriendlyFirePolicy, type TeamDef } from '../teams/teams.js';
@@ -72,6 +73,8 @@ export interface GameModeDefinition<S> {
   readonly settings: SettingsSpec<S>;
   /** Abilities this mode uses (the client needs them for the ability bar and tooltips). */
   readonly abilities?: AbilityRegistry;
+  /** The host can add computer players (the server entry must implement `createBot`). */
+  readonly bots?: boolean;
   teamConfig(settings: S): TeamConfig;
   /** Short format label for lobby lists, e.g. "FFA" or "2v2". */
   formatLabel(settings: S): string;
@@ -106,6 +109,8 @@ export interface MatchResult {
 /** The server entry of a mode. */
 export interface ServerGameMode<S> extends GameModeDefinition<S> {
   createMatch(ctx: MatchContext, settings: S): MatchController;
+  /** A brain for one bot player in a match this mode created (see `bots`). */
+  createBot?(match: MatchController, playerId: PlayerId): BotBrain;
 }
 
 /** Lookup table of modes by id (one on the server, one on the client). */

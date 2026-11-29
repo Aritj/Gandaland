@@ -14,9 +14,10 @@ export class AbilityBar {
   private readonly tips: (TooltipContent | null)[] = [];
   private readonly detach: (() => void)[] = [];
 
+  /** `keys`: the label shown on each slot, e.g. "Q". */
   constructor(
     parent: HTMLElement,
-    private readonly keys: readonly string[],
+    keys: readonly string[],
     private readonly registry: AbilityRegistry | undefined,
     onActivate: (slot: number) => void,
   ) {
@@ -26,7 +27,7 @@ export class AbilityBar {
       const slot = document.createElement('div');
       slot.className = 'ability empty';
       slot.innerHTML = `<span class="icon"></span><span class="cd"></span><span class="key"></span><span class="pips"></span>`;
-      (slot.querySelector('.key') as HTMLElement).textContent = key.toUpperCase();
+      (slot.querySelector('.key') as HTMLElement).textContent = key;
       slot.addEventListener('mousedown', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -76,6 +77,14 @@ export class AbilityBar {
       cdEl.style.background =
         left > 0 ? `conic-gradient(rgba(0,0,0,0.7) ${frac * 360}deg, transparent 0)` : '';
       cdEl.textContent = left > 0 ? (left >= 1 ? String(Math.ceil(left)) : left.toFixed(1)) : '';
+    });
+  }
+
+  /** Relabel the slots after the player rebinds their keys. */
+  setKeys(keys: readonly string[]): void {
+    this.slots.forEach((slot, i) => {
+      const label = slot.querySelector('.key') as HTMLElement;
+      label.textContent = keys[i] ?? '';
     });
   }
 

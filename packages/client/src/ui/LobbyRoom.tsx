@@ -22,6 +22,7 @@ export function LobbyRoom({ client, lobby }: { client: GameClient; lobby: LobbyI
           {lobby.name}
         </h2>
         <InviteLink id={lobby.id} />
+        <button onClick={() => (client.controlsOpen.value = true)}>Controls</button>
         <button onClick={() => client.send({ type: 'lobby.leave' })}>Leave</button>
       </header>
 
@@ -74,14 +75,31 @@ export function LobbyRoom({ client, lobby }: { client: GameClient; lobby: LobbyI
             <h3>
               Players {lobby.members.length}/{lobby.maxPlayers}
             </h3>
-            {isHost && lobby.format === 'teams' && (
+            {isHost && !lobby.inMatch && (
               <div class="row">
-                <button onClick={() => client.send({ type: 'lobby.arrangeTeams', how: 'shuffle' })}>
-                  Shuffle
-                </button>
-                <button onClick={() => client.send({ type: 'lobby.arrangeTeams', how: 'balance' })}>
-                  Auto-balance
-                </button>
+                {mode?.bots && (
+                  <button
+                    disabled={lobby.members.length >= lobby.maxPlayers}
+                    title="Add a computer player"
+                    onClick={() => client.send({ type: 'lobby.addBot' })}
+                  >
+                    + Bot
+                  </button>
+                )}
+                {lobby.format === 'teams' && (
+                  <>
+                    <button
+                      onClick={() => client.send({ type: 'lobby.arrangeTeams', how: 'shuffle' })}
+                    >
+                      Shuffle
+                    </button>
+                    <button
+                      onClick={() => client.send({ type: 'lobby.arrangeTeams', how: 'balance' })}
+                    >
+                      Auto-balance
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -237,7 +255,13 @@ function MemberRow(props: {
           host
         </span>
       )}
-      {!memberIsHost && member.ready && <span class="tag ready">ready</span>}
+      {member.bot && <span class="tag bot">bot</span>}
+      {!memberIsHost && !member.bot && member.ready && <span class="tag ready">ready</span>}
+      {member.away && (
+        <span class="tag away" title="Lost connection; their place is held for a moment">
+          reconnecting…
+        </span>
+      )}
       {isHost && member.id !== me && !lobby.inMatch && (
         <span class="member-menu">
           <button class="link" onClick={() => setMenu(!menu)} aria-label="Player actions">
@@ -263,14 +287,16 @@ function MemberRow(props: {
                       Move to {t.name}
                     </button>
                   ))}
-              <button
-                onClick={() => {
-                  setMenu(false);
-                  client.send({ type: 'lobby.transferHost', playerId: member.id });
-                }}
-              >
-                Make host
-              </button>
+              {!member.bot && (
+                <button
+                  onClick={() => {
+                    setMenu(false);
+                    client.send({ type: 'lobby.transferHost', playerId: member.id });
+                  }}
+                >
+                  Make host
+                </button>
+              )}
               <button
                 class="danger"
                 onClick={() => {
@@ -278,7 +304,7 @@ function MemberRow(props: {
                   client.send({ type: 'lobby.kick', playerId: member.id });
                 }}
               >
-                Kick
+                {member.bot ? 'Remove bot' : 'Kick'}
               </button>
             </span>
           )}

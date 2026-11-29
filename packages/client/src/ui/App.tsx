@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { GameClient } from '../state/game-client.js';
 import { Browse } from './Browse.js';
+import { ControlsDialog } from './ControlsDialog.js';
 import { LobbyRoom } from './LobbyRoom.js';
 import { NameScreen } from './NameScreen.js';
 import { cx } from './util.js';
@@ -15,6 +16,8 @@ export function App({ client }: { client: GameClient }) {
     screen = <NameScreen client={client} />;
   } else if (status === 'connecting') {
     screen = <Message text="Connecting…" />;
+  } else if (status === 'reconnecting') {
+    screen = <Message text={client.statusText.value || 'Reconnecting…'} />;
   } else if (status === 'disconnected') {
     screen = (
       <Message text={client.statusText.value || 'Disconnected.'}>
@@ -38,6 +41,7 @@ export function App({ client }: { client: GameClient }) {
     <div class={cx('ui-root', inMatch && 'in-match')}>
       {screen}
       <PasswordPrompt client={client} />
+      {client.controlsOpen.value && <ControlsDialog client={client} />}
       <Toasts client={client} />
     </div>
   );

@@ -36,6 +36,14 @@ export interface SocketContext {
   log: FastifyBaseLogger;
 }
 
+const welcome = (session: PlayerSession, resumed: boolean): ServerMessage => ({
+  type: 'welcome',
+  playerId: session.id,
+  protocol: PROTOCOL_VERSION,
+  resumeToken: session.resumeToken,
+  resumed,
+});
+
 /** Wraps a ws socket as a typed PlayerConnection. */
 class WsConnection implements PlayerConnection {
   constructor(private readonly socket: WebSocket) {}
@@ -46,6 +54,10 @@ class WsConnection implements PlayerConnection {
 
   send(msg: ServerMessage): void {
     if (this.socket.readyState === this.socket.OPEN) this.socket.send(JSON.stringify(msg));
+  }
+
+  close(code: number, reason: string): void {
+    this.socket.close(code, reason);
   }
 }
 
@@ -97,6 +109,16 @@ export function handleSocket(socket: WebSocket, ctx: SocketContext): void {
     if (env.ACCESS_PASSWORD && !safeEqual(msg.accessPassword ?? '', env.ACCESS_PASSWORD)) {
       return fail('access_denied', 'Wrong server password', CloseCode.AccessDenied);
     }
+    // Picking up a session after a dropped connection (or a page reload)?
+    const resumed = msg.resume ? lobbies.resume(msg.resume, conn) : null;
+    if (resumed) {
+      clearTimeout(helloTimer);
+      session = resumed;
+      session.send(welcome(session, true));
+      lobbies.restore(session);
+      log.info({ playerId: session.id }, 'player reconnected');
+      return;
+    }
     if (lobbies.sessionCount >= env.MAX_PLAYERS) {
       return fail('server_full', 'Server is full', CloseCode.ServerFull);
     }
@@ -106,7 +128,7 @@ export function handleSocket(socket: WebSocket, ctx: SocketContext): void {
       sanitizeName(msg.name, NET_LIMITS.maxNameLength),
       conn,
     );
-    session.send({ type: 'welcome', playerId: session.id, protocol: PROTOCOL_VERSION });
+    session.send(welcome(session, false));
     lobbies.connect(session);
     log.info({ playerId: session.id, name: session.name }, 'player connected');
   };
@@ -152,6 +174,8 @@ export function handleSocket(socket: WebSocket, ctx: SocketContext): void {
         return guarded(() => inLobby().setColor(s.id, msg.color));
       case 'lobby.kick':
         return guarded(() => inLobby().kick(s.id, msg.playerId));
+      case 'lobby.addBot':
+        return guarded(() => inLobby().addBot(s.id));
       case 'lobby.transferHost':
         return guarded(() => inLobby().transferHost(s.id, msg.playerId));
       case 'lobby.start':
@@ -184,8 +208,8 @@ export function handleSocket(socket: WebSocket, ctx: SocketContext): void {
   socket.on('close', () => {
     clearTimeout(helloTimer);
     if (session) {
-      lobbies.disconnect(session);
-      log.info({ playerId: session.id }, 'player disconnected');
+      lobbies.disconnect(session, conn);
+      log.info({ playerId: session.id }, 'connection closed');
     }
   });
 

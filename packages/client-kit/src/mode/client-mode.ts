@@ -24,8 +24,8 @@ export interface ClientModeContext {
   localUnit(): Unit | null;
   /** The local player's ability slots from the latest snapshot (index = hotkey slot). */
   abilities(): readonly (AbilitySlotSnapshot | null)[];
-  /** Hotkey label per ability slot, e.g. ["Q", "W", ...]. */
-  readonly abilityKeys: readonly string[];
+  /** Hotkey label per ability slot, e.g. ["Q", "W", ...] (players can rebind them). */
+  abilityKeys(): readonly string[];
 }
 
 /** A running mode HUD. Created by `attach`, destroyed when the match view closes. */

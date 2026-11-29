@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import {
+  BOT_NAMES,
   NET_LIMITS,
   PLAYER_COLORS,
   Rng,
@@ -18,7 +20,7 @@ import {
 } from '@gandaland/engine';
 import { MatchRunner } from '../match/match-runner.js';
 import { sanitizeText } from '../security/sanitize.js';
-import type { PlayerSession } from '../session.js';
+import { NO_CONNECTION, PlayerSession } from '../session.js';
 import { balanceTeams, reconcileTeams, shuffleTeams, startProblem } from './teams.js';
 
 export class LobbyError extends Error {
@@ -141,6 +143,8 @@ export class Lobby {
         color: m.color,
         teamId: m.teamId,
         ready: m.ready,
+        away: m.session.away,
+        bot: m.session.bot,
       })),
       inMatch: this.inMatch,
       startProblem: this.startProblem(),
@@ -160,6 +164,24 @@ export class Lobby {
     this.broadcastState();
   }
 
+  /** A member's connection dropped: hold their place (and their wizard, idle) for now. */
+  memberAway(playerId: PlayerId): void {
+    const member = this.members.get(playerId);
+    if (!member) return;
+    this.runner?.detach(playerId);
+    this.system(`${member.session.name} lost connection…`);
+    this.broadcastState();
+  }
+
+  /** A member reconnected: send them the lobby, chat history and the running match. */
+  memberBack(session: PlayerSession): void {
+    if (!this.members.has(session.id)) return;
+    for (const msg of this.chatLog) session.send({ type: 'chat.message', ...msg });
+    this.system(`${session.name} reconnected`);
+    this.broadcastState();
+    if (this.runner?.has(session.id)) this.runner.join(session.id, session.conn);
+  }
+
   removeMember(playerId: PlayerId, reason: 'left' | 'kicked'): void {
     const member = this.members.get(playerId);
     if (!member) return;
@@ -168,20 +190,46 @@ export class Lobby {
     member.session.send({ type: 'lobby.left', reason });
     this.hooks.memberRemoved(this, member.session);
 
-    if (this.members.size === 0) {
+    // Bots don't keep a lobby alive on their own.
+    const humans = [...this.members.values()].filter((m) => !m.session.bot);
+    if (humans.length === 0) {
+      for (const bot of [...this.members.keys()]) this.members.delete(bot);
       this.runner?.stop();
       this.runner = null;
       this.hooks.empty(this);
       return;
     }
+    const name = member.session.name;
     if (this.hostId === playerId) {
-      const next = this.members.values().next().value as Member;
+      const next = humans[0] as Member;
       this.hostId = next.session.id;
-      this.system(`${member.session.name} left; ${next.session.name} is now the host`);
+      this.system(`${name} left; ${next.session.name} is now the host`);
+    } else if (member.session.bot) {
+      this.system(`${name} was removed`);
     } else {
-      this.system(`${member.session.name} ${reason === 'kicked' ? 'was kicked' : 'left'}`);
+      this.system(`${name} ${reason === 'kicked' ? 'was kicked' : 'left'}`);
     }
     this.reconcileTeams();
+    this.broadcastState();
+  }
+
+  /** Host: add a computer player (modes with `bots` only). Remove it with `kick`. */
+  addBot(by: PlayerId): void {
+    this.requireHost(by);
+    this.requireNotInMatch();
+    if (!this.mode.bots || !this.mode.createBot) {
+      throw new LobbyError('invalid_settings', `${this.mode.name} doesn't have bots`);
+    }
+    if (this.isFull) throw new LobbyError('lobby_full', 'The lobby is full');
+    const taken = new Set([...this.members.values()].map((m) => m.session.name));
+    const name =
+      BOT_NAMES.find((n) => !taken.has(n)) ??
+      `Bot ${[...this.members.values()].filter((m) => m.session.bot).length + 1}`;
+    const bot = new PlayerSession(`bot-${randomUUID().slice(0, 8)}`, name, NO_CONNECTION, true);
+    bot.lobby = this;
+    this.addMember(bot);
+    const member = this.members.get(bot.id);
+    if (member) member.ready = true; // bots are always ready
     this.broadcastState();
   }
 
@@ -197,7 +245,12 @@ export class Lobby {
     this.mode = mode;
     this.settings = parsed.value;
     this.teamConfig = mode.teamConfig(parsed.value);
-    for (const m of this.members.values()) m.ready = false;
+    if (!mode.bots) {
+      for (const m of [...this.members.values()]) {
+        if (m.session.bot) this.removeMember(m.session.id, 'kicked');
+      }
+    }
+    for (const m of this.members.values()) m.ready = m.session.bot;
     this.reconcileTeams();
     this.broadcastState();
   }
@@ -234,6 +287,7 @@ export class Lobby {
     this.requireHost(by);
     const member = this.members.get(target);
     if (!member) throw new LobbyError('not_in_lobby', 'No such player');
+    if (member.session.bot) throw new LobbyError('not_host', 'Bots can’t host');
     this.hostId = target;
     member.ready = false;
     this.system(`${member.session.name} is now the host`);
@@ -255,7 +309,11 @@ export class Lobby {
       onEnd: (result) => this.finishMatch(result),
     });
     this.runner = runner;
-    for (const m of this.members.values()) runner.join(m.session.id, m.session.conn);
+    for (const m of this.members.values()) {
+      const brain = m.session.bot ? this.mode.createBot?.(controller, m.session.id) : undefined;
+      if (brain) runner.addBot(m.session.id, brain);
+      else runner.join(m.session.id, m.session.conn);
+    }
     runner.start();
     this.system(`Match started: ${this.mode.name} (${this.mode.formatLabel(this.settings)})`);
     this.broadcastState();
@@ -328,7 +386,7 @@ export class Lobby {
     runner.stop();
     this.runner = null;
     for (const m of this.members.values()) {
-      m.ready = false;
+      m.ready = m.session.bot;
       m.session.send({ type: 'match.end', result });
     }
     this.system(result.reason === 'ended-by-host' ? 'The host ended the match' : 'Match over');
@@ -351,6 +409,7 @@ export class Lobby {
           name: m.session.name,
           teamId: `p:${m.session.id}`,
           color: m.color,
+          ...(m.session.bot ? { bot: true } : {}),
         })),
         friendlyFire,
         seed,
@@ -362,7 +421,13 @@ export class Lobby {
       players: members.map((m) => {
         const team = slots.find((t) => t.id === m.teamId);
         if (!team) throw new LobbyError('cannot_start', 'Everyone needs a team');
-        return { id: m.session.id, name: m.session.name, teamId: team.id, color: team.color };
+        return {
+          id: m.session.id,
+          name: m.session.name,
+          teamId: team.id,
+          color: team.color,
+          ...(m.session.bot ? { bot: true } : {}),
+        };
       }),
       friendlyFire,
       seed,
@@ -371,6 +436,8 @@ export class Lobby {
 
   private startProblem(): string | null {
     if (this.inMatch) return 'A match is in progress';
+    const away = [...this.members.values()].find((m) => m.session.away);
+    if (away) return `Waiting for ${away.session.name} to reconnect`;
     return startProblem({
       format: this.teamConfig.format,
       teams: this.teamConfig.teams,

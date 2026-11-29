@@ -2,6 +2,8 @@ import {
   snapshotAbilities,
   snapshotEntities,
   snapshotTerrain,
+  type BotBrain,
+  type Command,
   type EntitySnapshot,
   type GameEventSnapshot,
   type InputMessage,
@@ -9,6 +11,7 @@ import {
   type MatchResult,
   type PlayerId,
   type ServerMessage,
+  type Unit,
 } from '@gandaland/engine';
 
 /** Anything that can receive server messages (a WebSocket wrapper, or a fake in tests). */
@@ -16,7 +19,12 @@ export interface PlayerConnection {
   send(msg: ServerMessage): void;
   /** Bytes queued but not yet sent; snapshots are skipped for clients that fall behind. */
   readonly bufferedAmount: number;
+  /** Close it (used when a resumed session replaces a stale connection). */
+  close?(code: number, reason: string): void;
 }
+
+/** A detached player's connection: drops everything. */
+const DETACHED: PlayerConnection = { send: () => {}, bufferedAmount: 0 };
 
 export interface MatchRunnerOptions {
   matchId: string;
@@ -54,6 +62,7 @@ const MAX_BUFFERED_BYTES = 1_000_000;
 export class MatchRunner {
   readonly tickMs: number;
   private readonly players = new Map<PlayerId, RunnerPlayer>();
+  private readonly bots = new Map<PlayerId, BotBrain>();
   private readonly events: GameEventSnapshot[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
@@ -79,7 +88,29 @@ export class MatchRunner {
     return this.players.has(id);
   }
 
-  /** Attach a player's connection. The player must be in the controller's roster already. */
+  /** A computer player: its brain thinks every tick instead of a connection sending inputs. */
+  addBot(id: PlayerId, brain: BotBrain): void {
+    this.bots.set(id, brain);
+  }
+
+  /**
+   * A player's connection dropped. They stay in the match (their unit stops and idles) and
+   * get nothing until `join` attaches a new connection.
+   */
+  detach(id: PlayerId): void {
+    const p = this.players.get(id);
+    if (!p) return;
+    p.conn = DETACHED;
+    p.inputs = [];
+    p.buffering = true;
+    const unit = this.controller.controlledUnit(id);
+    if (unit) this.controller.world.commandStop(unit);
+  }
+
+  /**
+   * Attach a player's connection (also re-attaches after `detach`: they get `match.start`
+   * again and a fresh input sequence). The player must be in the controller's roster.
+   */
   join(id: PlayerId, conn: PlayerConnection): void {
     this.players.set(id, {
       id,
@@ -107,7 +138,9 @@ export class MatchRunner {
   }
 
   leave(id: PlayerId): void {
-    if (!this.players.delete(id)) return;
+    const wasPlayer = this.players.delete(id);
+    const wasBot = this.bots.delete(id);
+    if (!wasPlayer && !wasBot) return;
     this.controller.onPlayerLeave(id);
     this.broadcastPlayers();
   }
@@ -153,8 +186,15 @@ export class MatchRunner {
   step(): void {
     if (this.ended) return;
     const { world } = this.controller;
+    const dt = 1 / this.opts.tickRate;
     for (const p of this.players.values()) this.consumeInputs(p);
-    this.controller.tick(1 / this.opts.tickRate);
+    for (const [id, brain] of this.bots) {
+      const unit = this.controller.controlledUnit(id);
+      if (!unit?.alive) continue;
+      const cmd = brain.think(world, unit, dt);
+      if (cmd) this.apply(unit, cmd);
+    }
+    this.controller.tick(dt);
     const result = this.controller.result();
     if (result) {
       this.ended = true;
@@ -178,13 +218,17 @@ export class MatchRunner {
       const cmd = input.cmd;
       if (!cmd) continue;
       const unit = this.controller.controlledUnit(p.id);
-      if (!unit?.alive) continue;
-      const { world } = this.controller;
-      // The ability system validates everything (cooldown, frozen, target, range).
-      if (cmd.type === 'cast') world.abilities.cast(unit, cmd.slot, cmd.target);
-      else if (cmd.type === 'move') world.commandMove(unit, { x: cmd.x, y: cmd.y });
-      else world.commandStop(unit);
+      if (unit?.alive) this.apply(unit, cmd);
     }
+  }
+
+  /** A player's or bot's command for their unit. */
+  private apply(unit: Unit, cmd: Command): void {
+    const { world } = this.controller;
+    // The ability system validates everything (cooldown, frozen, target, range).
+    if (cmd.type === 'cast') world.abilities.cast(unit, cmd.slot, cmd.target);
+    else if (cmd.type === 'move') world.commandMove(unit, { x: cmd.x, y: cmd.y });
+    else world.commandStop(unit);
   }
 
   private sendSnapshots(): void {

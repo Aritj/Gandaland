@@ -5,10 +5,15 @@ import { PlayerSession } from './session.js';
 
 export class FakeConnection implements PlayerConnection {
   bufferedAmount = 0;
+  closedWith: number | null = null;
   readonly messages: ServerMessage[] = [];
 
   send(msg: ServerMessage): void {
-    this.messages.push(structuredClone(msg));
+    if (this.closedWith === null) this.messages.push(structuredClone(msg));
+  }
+
+  close(code: number): void {
+    this.closedWith = code;
   }
 
   last<T extends ServerMessage['type']>(type: T): ServerMessageOf<T> | undefined {

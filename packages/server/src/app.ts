@@ -31,6 +31,7 @@ export async function buildApp({ env, clientDir, bcryptRounds }: AppOptions): Pr
     maxLobbies: env.MAX_LOBBIES,
     tickRate: env.TICK_RATE,
     snapshotEvery: env.SNAPSHOT_EVERY,
+    reconnectGraceMs: env.RECONNECT_GRACE_SECONDS * 1000,
     ...(bcryptRounds !== undefined ? { bcryptRounds } : {}),
   });
 

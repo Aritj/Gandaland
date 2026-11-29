@@ -6,6 +6,7 @@ import {
   type ModeRegistry,
   type ServerGameMode,
 } from '@gandaland/engine';
+import type { PlayerConnection } from '../match/match-runner.js';
 import { sanitizeText } from '../security/sanitize.js';
 import type { PlayerSession } from '../session.js';
 import { Lobby, LobbyError, type LobbyHooks } from './lobby.js';
@@ -15,6 +16,8 @@ export interface LobbyManagerOptions {
   maxLobbies: number;
   tickRate: number;
   snapshotEvery: number;
+  /** How long a disconnected player's place is held for a resume (0: remove right away). */
+  reconnectGraceMs?: number;
   /** bcrypt work factor (lower in tests). */
   bcryptRounds?: number;
 }
@@ -26,6 +29,7 @@ const LIST_THROTTLE_MS = 250;
 export class LobbyManager {
   private readonly lobbies = new Map<string, Lobby>();
   private readonly sessions = new Set<PlayerSession>();
+  private readonly byToken = new Map<string, PlayerSession>();
   private listTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly hooks: LobbyHooks = {
     changed: () => this.scheduleListBroadcast(),
@@ -55,13 +59,52 @@ export class LobbyManager {
 
   connect(session: PlayerSession): void {
     this.sessions.add(session);
+    this.byToken.set(session.resumeToken, session);
     this.sendList(session);
   }
 
-  disconnect(session: PlayerSession): void {
+  /**
+   * A connection closed. If it was the session's current one, the player is marked away and
+   * keeps their place for the grace period; a resume within it picks everything back up.
+   */
+  disconnect(session: PlayerSession, conn: PlayerConnection): void {
+    if (session.closed || !session.isUsing(conn)) return; // already replaced by a resume
+    session.detach();
+    const grace = this.opts.reconnectGraceMs ?? 0;
+    if (grace <= 0) return this.end(session);
+    session.lobby?.memberAway(session.id);
+    session.graceTimer = setTimeout(() => this.end(session), grace);
+  }
+
+  /**
+   * Pick up a session by its resume token on a new connection (replacing an old connection
+   * that hasn't noticed it's dead yet). Null if there's no such session any more. Call
+   * `restore` after sending `welcome`.
+   */
+  resume(token: string, conn: PlayerConnection): PlayerSession | null {
+    const session = this.byToken.get(token);
+    if (!session || session.closed) return null;
+    if (session.graceTimer) clearTimeout(session.graceTimer);
+    session.graceTimer = null;
+    if (!session.away) session.conn.close?.(4009, 'replaced by a new connection');
+    session.attach(conn);
+    return session;
+  }
+
+  /** Send a resumed player their lobby (and match), or the lobby list. */
+  restore(session: PlayerSession): void {
+    if (session.lobby) session.lobby.memberBack(session);
+    else this.sendList(session);
+  }
+
+  /** The player is gone for good. */
+  private end(session: PlayerSession): void {
+    if (session.graceTimer) clearTimeout(session.graceTimer);
+    session.graceTimer = null;
     session.lobby?.removeMember(session.id, 'left');
     session.closed = true;
     this.sessions.delete(session);
+    this.byToken.delete(session.resumeToken);
   }
 
   list(): LobbySummary[] {
@@ -138,6 +181,7 @@ export class LobbyManager {
   shutdown(): void {
     if (this.listTimer) clearTimeout(this.listTimer);
     for (const lobby of this.lobbies.values()) lobby.matchRunner?.stop();
+    for (const s of this.sessions) if (s.graceTimer) clearTimeout(s.graceTimer);
   }
 
   private joinable(lobbyId: string): Lobby {

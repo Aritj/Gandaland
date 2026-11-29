@@ -7,10 +7,10 @@ password-protected lobby, pick a game mode and its settings (FFA or teams), and 
 The first mode is **Lava Arena**: wizards on a shrinking platform surrounded by lava. Knock your
 enemies into the lava and be the last one standing.
 
-> **Status: milestone 6 of 8.** Lava Arena is playable: lobbies, rounds with a shrinking
-> platform, scoring, and gold after every round to spend in a shop of ten spells between
-> rounds. The Sandbox is a spell test bench. Next: polish (effects, HUD, spectating,
-> reconnects, bots, Docker). See [Roadmap](#roadmap).
+> **Status: milestone 7 of 8.** Lava Arena is playable with friends or bots: rounds with a
+> shrinking platform, gold and a shop of ten spells between rounds, reconnecting after a
+> dropped connection, and Docker plus a hosting guide. The Sandbox is a spell test bench. Next:
+> team play polish. See [Roadmap](#roadmap).
 
 ## Quick start
 
@@ -24,12 +24,15 @@ pnpm dev          # game server on :3000 + client with hot reload on http://loca
 On Windows with PowerShell's default script policy, use `pnpm.cmd` instead of `pnpm`.
 
 Open http://localhost:5173, pick a name, create a lobby and share its invite link
-(`/lobby/<code>`). To play against yourself, open a second browser profile or a private window:
-tabs share the remembered name.
+(`/lobby/<code>`). No one to play with? The host can add **bots** (`+ Bot` in the lobby).
 
 In a match: **right-click** to move, **Q W E R D F** to aim a spell then **left-click** to cast
 (tick "quick cast" in the help panel to cast instantly at the cursor), **Esc** or right-click to
-cancel aiming, **S** to stop, hold **Tab** for the scoreboard, **F3** for network stats.
+cancel aiming, **S** to stop, hold **Tab** for the scoreboard, **F3** for network stats. Rebind
+the spell keys under **Controls** (in the lobby, or in the help panel during a match).
+
+If your connection drops or you reload the page, you're put back into your lobby and match
+automatically (the server holds your place for 30 seconds).
 
 Lava Arena scoring per round: 1 point per team you outlast, +1 for the last team standing, and
 +1 per kill. Knocking someone into the lava counts as your kill.
@@ -63,10 +66,12 @@ pnpm build
 pnpm start        # serves the client and the game on http://localhost:3000
 ```
 
+Or with Docker: `docker compose up -d --build`.
+
 Configuration comes from environment variables or a `.env` file in the repo root. Copy
 [.env.example](.env.example) to get started: port, optional server password, tick rate, limits.
-Docker and a guide for hosting for friends (Tailscale, Cloudflare Tunnel, port forwarding)
-arrive in milestone 8.
+To let friends in (same Wi-Fi, Tailscale, Cloudflare Tunnel, ngrok or port forwarding), see the
+**[hosting guide](docs/hosting.md)**.
 
 Other scripts:
 
@@ -118,7 +123,8 @@ open a pull request. See [docs/adding-a-map.md](docs/adding-a-map.md).
 5. ✅ Economy: gold after each round, a timed shop between rounds, buying and upgrading spells
 6. ✅ Shop spells, one file each (status effects, zones, links, invisibility); sandbox test
    bench
-7. Polish: effects, HUD, spectator, reconnect, bots, Docker, hosting guide
+7. ✅ Polish: damage numbers, death bursts, screen shake, countdown bars, faster tooltips,
+   reconnecting, bots, key rebinding, Docker, hosting guide
 8. Teams polish, once free-for-all feels right: in-game team chat, ally visuals, gold sharing
    (team lobbies, friendly fire and team scoring already work)
 

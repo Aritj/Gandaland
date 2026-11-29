@@ -104,7 +104,7 @@ export class ShopPanel {
     if (owned >= 0) {
       const tag = el('span', 'item-tag');
       tag.append(
-        el('kbd', '', this.ctx.abilityKeys[owned] ?? '?'),
+        el('kbd', '', this.ctx.abilityKeys()[owned] ?? '?'),
         ` Lv ${level}/${def.levels.length}`,
       );
       head.append(tag);

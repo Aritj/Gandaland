@@ -20,6 +20,11 @@ const envSchema = z.object({
   /** Client messages per second allowed per connection (token bucket) and burst size. */
   MSG_RATE: z.coerce.number().min(1).default(60),
   MSG_BURST: z.coerce.number().min(1).default(120),
+  /**
+   * Seconds a player who lost connection keeps their place in a lobby and match while their
+   * browser reconnects. 0 removes them right away.
+   */
+  RECONNECT_GRACE_SECONDS: z.coerce.number().min(0).max(600).default(30),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 

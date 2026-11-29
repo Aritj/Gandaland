@@ -73,7 +73,7 @@ export function createSandboxHud(ctx: ClientModeContext): ModeHud {
     );
     row.append(el('span', 'sb-icon', def.icon), el('span', 'sb-name', def.name));
     row.append(
-      el('kbd', level > 0 ? '' : 'empty', level > 0 ? (ctx.abilityKeys[slot] ?? '?') : ''),
+      el('kbd', level > 0 ? '' : 'empty', level > 0 ? (ctx.abilityKeys()[slot] ?? '?') : ''),
     );
     row.append(el('span', 'sb-level', level > 0 ? `${level}/${def.levels.length}` : '–'));
     const down = button('−', () =>

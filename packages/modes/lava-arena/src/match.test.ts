@@ -255,6 +255,27 @@ describe('LavaArenaMatch', () => {
     expect(m.state().phase).toBe('matchEnd');
   });
 
+  it('lets bots shop and ready up on their own', () => {
+    const withBot: MatchContext = {
+      ...ctx,
+      players: [ctx.players[0]!, { ...ctx.players[1]!, bot: true }],
+    };
+    const parsed = lavaArenaSettings.parse({ rounds: 2 });
+    if (!parsed.ok) throw new Error(parsed.error);
+    const match = new LavaArenaMatch(withBot, parsed.value);
+    const run = (seconds: number) => {
+      for (let i = 0; i < Math.round(seconds / DT); i++) match.tick(DT);
+    };
+    run(COUNTDOWN);
+    match.world.kill(match.controlledUnit('a')!, 'hazard:lava'); // the bot wins round 1
+    run(ROUND_END);
+    const s = match.serializeForPlayer('b');
+    expect(s.phase).toBe('shop');
+    expect(s.shopReady).toEqual(['b']);
+    expect(s.you!.gold).toBeLessThan(15); // it spent most of its 15
+    expect(match.controlledUnit('b')!.abilities[0]?.level).toBe(2); // fireball first
+  });
+
   it('ignores deaths outside of rounds for scoring', () => {
     const m = setup();
     aliceKillsBob(m); // during the countdown

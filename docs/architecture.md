@@ -93,6 +93,13 @@ client's `OnlineGame`.
   landing page. `Lobby` handles members, host rules (settings, kick, move, shuffle/balance,
   transfer, start, end), team capacity, ready-up, palette colors, chat (all/team, sanitized,
   history) and the match lifecycle. Pure team helpers live in `teams.ts`.
+- **Reconnecting**: a `PlayerSession` outlives its WebSocket. When a connection drops, the
+  player is marked away (their unit stops; the lobby shows "reconnecting…") for
+  `RECONNECT_GRACE_SECONDS`. The client keeps the `resumeToken` from `welcome` per browser tab
+  and sends it in its next `hello`; the server then reattaches the session and resends the
+  lobby, chat history and `match.start`. A resume also takes over a stale connection.
+- **Bots**: lobby members without a connection. The match runner calls the mode's
+  `BotBrain.think` each tick and applies its command like a player's input.
 - **Match lifecycle**: on start, the lobby builds a `MatchContext` (players with teams and
   colors; in FFA every player gets a `p:<id>` team), calls `mode.createMatch`, and runs it in a
   `MatchRunner`. When the controller reports `result()` (or the host ends it), everyone gets

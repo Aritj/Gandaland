@@ -16,9 +16,17 @@ import { ServerConnection } from '../net/connection.js';
 
 const NAME_KEY = 'gandaland.name';
 const ACCESS_KEY = 'gandaland.access';
+/** Per tab (sessionStorage), so a reload picks the same player back up but other tabs don't. */
+const RESUME_KEY = 'gandaland.resume';
 const CHAT_KEEP = 100;
+/** Waits between reconnect attempts (~40 s in all, a bit longer than the server holds a seat). */
+const RETRY_DELAYS_MS = [300, 1000, 2000, 3000, 4000, 5000, 5000, 5000, 5000, 5000, 5000];
+/** Server close codes after which reconnecting can't help (see the server's CloseCode). */
+const FINAL_CLOSE_CODES = new Set([4000, 4003, 4004, 4008, 4009]);
+const REPLACED_CLOSE_CODE = 4009;
 
-export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'disconnected';
+export type ConnectionStatus =
+  'idle' | 'connecting' | 'reconnecting' | 'connected' | 'disconnected';
 
 export interface Toast {
   id: number;
@@ -48,6 +56,8 @@ export class GameClient {
   /** Set when a lobby join needs a password. */
   readonly passwordPrompt = signal<{ lobbyId: string; wrong: boolean } | null>(null);
   readonly toasts = signal<Toast[]>([]);
+  /** The Controls dialog is open (key rebinding, quick cast). */
+  readonly controlsOpen = signal(false);
 
   private conn: ServerConnection | null = null;
   private game: OnlineGame | null = null;
@@ -55,6 +65,8 @@ export class GameClient {
   /** The lobby we last tried to join, so a password prompt knows which one it is for. */
   private joinTarget: string | null = null;
   private toastId = 0;
+  private retries = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly app: Application,
@@ -68,18 +80,27 @@ export class GameClient {
     if (this.name.value) void this.connect(this.name.value);
   }
 
-  async connect(name: string): Promise<void> {
+  /**
+   * Connect and say hello. With a resume token from earlier in this tab, the server picks our
+   * player back up (same lobby, same match) if it's still holding it.
+   */
+  async connect(name: string, opts: { reconnecting?: boolean } = {}): Promise<void> {
     const trimmed = name.trim().slice(0, 20);
     if (!trimmed) return;
     localStorage.setItem(NAME_KEY, trimmed);
     this.name.value = trimmed;
-    this.conn?.close();
-    this.status.value = 'connecting';
-    this.statusText.value = 'Connecting…';
+    this.cancelRetry();
+    if (!opts.reconnecting) this.retries = 0;
+    const old = this.conn;
+    this.conn = null;
+    old?.close();
+    this.status.value = opts.reconnecting ? 'reconnecting' : 'connecting';
+    if (!opts.reconnecting) this.statusText.value = 'Connecting…';
     let conn: ServerConnection;
     try {
       conn = await ServerConnection.connect();
     } catch {
+      if (opts.reconnecting) return this.scheduleReconnect();
       this.status.value = 'disconnected';
       this.statusText.value = 'Could not reach the server.';
       return;
@@ -87,23 +108,55 @@ export class GameClient {
     this.conn = conn;
     this.wire(conn);
     const accessPassword = sessionStorage.getItem(ACCESS_KEY);
+    const resume = sessionStorage.getItem(RESUME_KEY);
     conn.send({
       type: 'hello',
       protocol: PROTOCOL_VERSION,
       name: trimmed,
       ...(accessPassword ? { accessPassword } : {}),
+      ...(resume ? { resume } : {}),
     });
   }
 
   changeName(): void {
-    this.conn?.close();
+    if (this.lobby.value) this.send({ type: 'lobby.leave' });
+    this.cancelRetry();
+    const old = this.conn;
     this.conn = null;
+    old?.close();
     localStorage.removeItem(NAME_KEY);
+    sessionStorage.removeItem(RESUME_KEY); // a new name is a new player
     batch(() => {
       this.name.value = '';
       this.status.value = 'idle';
       this.lobby.value = null;
     });
+  }
+
+  /** Try again after a dropped connection, backing off; give up after ~40 s. */
+  private scheduleReconnect(): void {
+    const delay = RETRY_DELAYS_MS[this.retries++];
+    if (delay === undefined) {
+      batch(() => {
+        this.status.value = 'disconnected';
+        this.statusText.value = 'Lost the connection to the server.';
+        this.lobby.value = null;
+      });
+      return;
+    }
+    batch(() => {
+      this.status.value = 'reconnecting';
+      this.statusText.value = 'Connection lost. Reconnecting…';
+    });
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void this.connect(this.name.value, { reconnecting: true });
+    }, delay);
+  }
+
+  private cancelRetry(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
   }
 
   send(msg: ClientMessage): void {
@@ -130,15 +183,26 @@ export class GameClient {
 
   private wire(conn: ServerConnection): void {
     conn.on('welcome', (m) => {
+      sessionStorage.setItem(RESUME_KEY, m.resumeToken);
+      this.retries = 0;
+      const wasInLobby = this.lobby.value?.id ?? null;
       batch(() => {
         this.playerId.value = m.playerId;
         this.status.value = 'connected';
         this.statusText.value = '';
+        // Resumed: the server resends the lobby, its chat history and the match.
+        if (m.resumed) this.chat.value = [];
+        // Not resumed (the server forgot us): start over, rejoining the lobby if we can.
+        else this.lobby.value = null;
       });
-      if (this.pendingJoin) {
-        this.joinLobby(this.pendingJoin);
+      if (m.resumed) {
+        if (wasInLobby) this.toast('Reconnected');
         this.pendingJoin = null;
+        return;
       }
+      const target = this.pendingJoin ?? wasInLobby;
+      this.pendingJoin = null;
+      if (target) this.joinLobby(target);
     });
     conn.on('lobby.list', (m) => (this.lobbies.value = m.lobbies));
     conn.on('lobby.state', (m) => {
@@ -170,12 +234,22 @@ export class GameClient {
       this.lastResult.value = m.result;
     });
     conn.on('error', (m) => this.onError(m));
-    conn.onClose = () => {
-      if (this.conn !== conn) return; // replaced by a newer connection
+    conn.onClose = (ev) => {
+      if (this.conn !== conn) return; // closed on purpose, or replaced by a newer connection
+      this.conn = null;
       this.stopGame();
+      if (!FINAL_CLOSE_CODES.has(ev.code) && this.name.value) {
+        // A blip (wifi, server restart, sleep): keep our place and try to pick it back up.
+        this.scheduleReconnect();
+        return;
+      }
       batch(() => {
         this.status.value = 'disconnected';
-        if (!this.statusText.value) this.statusText.value = 'Disconnected from the server.';
+        if (ev.code === REPLACED_CLOSE_CODE) {
+          this.statusText.value = 'This game continued in another tab or window.';
+        } else if (!this.statusText.value) {
+          this.statusText.value = 'Disconnected from the server.';
+        }
         this.lobby.value = null;
       });
     };
@@ -224,6 +298,7 @@ export class GameClient {
       isHost: () => this.isHost(),
       onEndMatch: () => this.send({ type: 'lobby.endMatch' }),
       onLeave: () => this.send({ type: 'lobby.leave' }),
+      openControls: () => (this.controlsOpen.value = true),
     });
     this.setCanvasVisible(true);
     this.inMatch.value = true;

@@ -5,6 +5,7 @@ export * from './render/draw-shape.js';
 export * from './render/terrain-renderer.js';
 export * from './render/default-renderers.js';
 export * from './render/effects.js';
+export * from './render/floating-text.js';
 export * from './hud/debug-overlay.js';
 export * from './hud/ability-bar.js';
 export * from './hud/tooltip.js';

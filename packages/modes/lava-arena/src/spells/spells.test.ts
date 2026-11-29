@@ -12,9 +12,11 @@ import {
 import { LAVA_ARENA_CONFIG } from '../config.js';
 import { getLavaMap } from '../maps.js';
 import { createArenaWorld, spawnWizard } from '../world.js';
-import { LAVA_SPELLS } from './index.js';
+import { LAVA_SPELLS, fireball } from './index.js';
 
 const DT = 1 / 30;
+/** Read from the spell so balance tweaks don't break the tests. */
+const FIREBALL_DAMAGE = fireball.levels[0]!.damage;
 
 /** A Classic arena (platform: center 800,800, radius 520) with red and blue teams. */
 function arena(ff: FriendlyFirePolicy = FRIENDLY_FIRE.full) {
@@ -56,7 +58,7 @@ describe('starting spells', () => {
     const enemy = wizard(800, 800, 'blue');
     expect(cast(me, 'fireball', at(1000, 800))).toBeNull();
     run(0.3);
-    expect(enemy.hp).toBe(91);
+    expect(enemy.hp).toBe(100 - FIREBALL_DAMAGE);
     expect(enemy.knockbackVel.x).toBeGreaterThan(200);
     expect(effects.some((e) => e.kind === 'explosion')).toBe(true);
     expect([...world.projectiles()]).toHaveLength(0);
@@ -241,7 +243,7 @@ describe('shop spells', () => {
     cast(enemy, 'fireball', at(400, 800));
     run(1);
     expect(me.hp).toBe(100);
-    expect(enemy.hp).toBe(91);
+    expect(enemy.hp).toBe(100 - FIREBALL_DAMAGE);
     expect(enemy.recentAttackers.has(me.id)).toBe(true);
     expect(effects.some((e) => e.kind === 'reflect')).toBe(true);
     run(0.3);

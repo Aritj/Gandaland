@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Rng, type TeamSlot } from '@gandaland/engine';
 import { SERVER_MODES } from '../modes.js';
-import { fakeSession } from '../test-utils.js';
+import { FakeConnection, fakeSession } from '../test-utils.js';
 import { LobbyManager } from './lobby-manager.js';
 import { balanceTeams, reconcileTeams, shuffleTeams, startProblem } from './teams.js';
 
@@ -96,13 +96,14 @@ describe('LobbyManager', () => {
   let manager: LobbyManager;
   afterEach(() => manager?.shutdown());
 
-  function setup() {
+  function setup(reconnectGraceMs = 0) {
     manager = new LobbyManager({
       modes: SERVER_MODES,
       maxLobbies: 2,
       tickRate: 30,
       snapshotEvery: 1,
       bcryptRounds: 4,
+      reconnectGraceMs,
     });
     const alice = fakeSession('alice', 'Alice');
     const bob = fakeSession('bob', 'Bob');
@@ -246,7 +247,7 @@ describe('LobbyManager', () => {
     expect(alice.session.lobby).toBeNull();
     expect(alice.conn.last('lobby.left')?.reason).toBe('left');
     expect(bob.conn.last('lobby.state')?.lobby.hostId).toBe('bob');
-    manager.disconnect(bob.session);
+    manager.disconnect(bob.session, bob.conn);
     expect(manager.get(id)).toBeUndefined();
   });
 
@@ -288,6 +289,128 @@ describe('LobbyManager', () => {
     lobby.chat('alice', 'team', 'push left');
     expect(bob.conn.last('chat.message')).toMatchObject({ channel: 'team', text: 'push left' });
     expect(carol.conn.all('chat.message').some((m) => m.text === 'push left')).toBe(false);
+  });
+
+  describe('bots', () => {
+    it('lets the host add always-ready bots that play in the match', async () => {
+      const { alice, bob } = setup();
+      await manager.create(alice.session, { name: 'b', modeId: 'lava-arena', settings: {} });
+      const lobby = alice.session.lobby!;
+      expect(() => lobby.addBot('bob')).toThrow(); // bob isn't in it, let alone the host
+      lobby.addBot('alice');
+      let info = alice.conn.last('lobby.state')!.lobby;
+      const bot = info.members.find((m) => m.bot)!;
+      expect(bot).toMatchObject({ name: 'Bot Ember', ready: true, away: false });
+      expect(info.startProblem).toBeNull(); // alice + a ready bot can start
+      expect(() => lobby.transferHost('alice', bot.id)).toThrow(/Bots can/);
+
+      lobby.start('alice');
+      const runner = lobby.matchRunner!;
+      expect(runner.controller.players().find((p) => p.id === bot.id)?.bot).toBe(true);
+      const unit = runner.controller.controlledUnit(bot.id)!;
+      for (let i = 0; i < 150; i++) runner.step(); // countdown, then the bot gets going
+      expect(unit.moveTarget !== null || unit.abilities.some((s) => s && s.readyAt > 0)).toBe(true);
+
+      lobby.endMatch('alice');
+      lobby.kick('alice', bot.id);
+      info = alice.conn.last('lobby.state')!.lobby;
+      expect(info.members).toHaveLength(1);
+      void bob;
+    });
+
+    it('closes a lobby with only bots left, and drops bots for modes without them', async () => {
+      const { alice, bob } = setup();
+      await manager.create(alice.session, { name: 'c', modeId: 'lava-arena', settings: {} });
+      const lobby = alice.session.lobby!;
+      await manager.join(bob.session, lobby.id, undefined);
+      lobby.addBot('alice');
+      lobby.updateSettings('alice', 'sandbox', {});
+      expect(alice.conn.last('lobby.state')!.lobby.members.some((m) => m.bot)).toBe(false);
+      expect(() => lobby.addBot('alice')).toThrow(/doesn't have bots/);
+
+      lobby.updateSettings('alice', 'lava-arena', {});
+      lobby.addBot('alice');
+      manager.leave(alice.session);
+      manager.leave(bob.session);
+      expect(manager.get(lobby.id)).toBeUndefined();
+    });
+  });
+
+  describe('reconnecting', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('holds a dropped player’s place, then picks them up with their token', async () => {
+      const { alice, bob } = setup(30_000);
+      await manager.create(alice.session, { name: 'r', modeId: 'sandbox', settings: {} });
+      const lobby = alice.session.lobby!;
+      await manager.join(bob.session, lobby.id, undefined);
+
+      manager.disconnect(bob.session, bob.conn);
+      let info = alice.conn.last('lobby.state')!.lobby;
+      expect(info.members.find((m) => m.id === 'bob')?.away).toBe(true);
+      expect(info.startProblem).toMatch(/Bob to reconnect/);
+      expect(alice.conn.last('chat.message')?.text).toMatch(/Bob lost connection/);
+
+      const fresh = new FakeConnection();
+      expect(manager.resume('not-a-token', fresh)).toBeNull();
+      const resumed = manager.resume(bob.session.resumeToken, fresh);
+      expect(resumed).toBe(bob.session);
+      manager.restore(bob.session);
+      expect(fresh.last('lobby.state')?.lobby.id).toBe(lobby.id);
+      expect(fresh.all('chat.message').length).toBeGreaterThan(1); // history came along
+      info = alice.conn.last('lobby.state')!.lobby;
+      expect(info.members.find((m) => m.id === 'bob')?.away).toBe(false);
+      // The old connection closing late must not drop the resumed player.
+      manager.disconnect(bob.session, bob.conn);
+      expect(bob.session.away).toBe(false);
+    });
+
+    it('removes the player once the grace period runs out', async () => {
+      vi.useFakeTimers();
+      const { alice, bob } = setup(30_000);
+      await manager.create(alice.session, { name: 'g', modeId: 'sandbox', settings: {} });
+      const lobby = alice.session.lobby!;
+      await manager.join(bob.session, lobby.id, undefined);
+      manager.disconnect(bob.session, bob.conn);
+      vi.advanceTimersByTime(29_000);
+      expect(lobby.size).toBe(2);
+      vi.advanceTimersByTime(2_000);
+      expect(lobby.size).toBe(1);
+      expect(manager.resume(bob.session.resumeToken, new FakeConnection())).toBeNull();
+    });
+
+    it('puts a resumed player back into the running match', async () => {
+      const { alice, bob } = setup(30_000);
+      await manager.create(alice.session, { name: 'm', modeId: 'sandbox', settings: {} });
+      const lobby = alice.session.lobby!;
+      await manager.join(bob.session, lobby.id, undefined);
+      lobby.setReady('bob', true);
+      lobby.start('alice');
+      const unit = lobby.matchRunner!.controller.controlledUnit('bob')!;
+      unit.moveTarget = { x: 100, y: 100 };
+
+      manager.disconnect(bob.session, bob.conn);
+      expect(unit.moveTarget).toBeNull(); // their wizard stops and waits
+      expect(lobby.matchRunner!.controller.players().some((p) => p.id === 'bob')).toBe(true);
+
+      const fresh = new FakeConnection();
+      manager.resume(bob.session.resumeToken, fresh);
+      manager.restore(bob.session);
+      expect(
+        fresh
+          .last('match.start')
+          ?.players.map((p) => p.id)
+          .sort(),
+      ).toEqual(['alice', 'bob']);
+    });
+
+    it('replaces a stale connection that hasn’t noticed it’s dead', () => {
+      const { bob } = setup(30_000);
+      const fresh = new FakeConnection();
+      manager.resume(bob.session.resumeToken, fresh);
+      expect(bob.conn.closedWith).toBe(4009);
+      expect(bob.session.isUsing(fresh)).toBe(true);
+    });
   });
 
   it('allows only free palette colors', async () => {

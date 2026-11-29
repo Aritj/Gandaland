@@ -1,0 +1,15 @@
+# docker compose up -d --build    → http://localhost:3000
+# Settings are environment variables; see .env.example for all of them.
+services:
+  gandaland:
+    build: .
+    image: gandaland
+    ports:
+      - '3000:3000'
+    environment:
+      # Strongly recommended when the server is reachable from the internet:
+      # ACCESS_PASSWORD: change-me
+      TICK_RATE: 30
+      MAX_PLAYERS: 64
+      RECONNECT_GRACE_SECONDS: 30
+    restart: unless-stopped
