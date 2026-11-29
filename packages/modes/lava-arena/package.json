@@ -1,0 +1,16 @@
+{
+  "name": "@gandaland/mode-lava-arena",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Lava Arena: knock wizards into the lava.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@gandaland/engine": "workspace:*"
+  }
+}

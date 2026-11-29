@@ -1,0 +1,85 @@
+import { add, dot, length, scale, sub, type Vec2 } from '../math/vec2.js';
+import type { Unit } from '../core/entity.js';
+import { signedDistance, type SignedDistance } from '../map/geometry.js';
+import type { Shape } from '../map/map-schema.js';
+
+export function circlesOverlap(a: Vec2, ra: number, b: Vec2, rb: number): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const r = ra + rb;
+  return dx * dx + dy * dy < r * r;
+}
+
+/** Remove the part of the unit's knockback that points into a surface with outward normal `n`. */
+function bounceOff(unit: Unit, n: Vec2, bounce: number): void {
+  const vn = dot(unit.knockbackVel, n);
+  if (vn < 0) unit.knockbackVel = sub(unit.knockbackVel, scale(n, (1 + bounce) * vn));
+}
+
+function pushOut(unit: Unit, sd: SignedDistance, bounce: number): boolean {
+  const penetration = unit.radius - sd.distance;
+  if (penetration <= 0) return false;
+  unit.pos = add(unit.pos, scale(sd.normal, penetration));
+  bounceOff(unit, sd.normal, bounce);
+  return true;
+}
+
+/**
+ * Separate two overlapping units (mass-weighted) and exchange knockback momentum, so a unit
+ * knocked into another one shoves it along. Returns true if they were touching.
+ */
+export function resolveUnitPair(a: Unit, b: Unit, bounce: number): boolean {
+  const d = sub(b.pos, a.pos);
+  const dist = length(d);
+  const minDist = a.radius + b.radius;
+  if (dist >= minDist) return false;
+  const n = dist > 1e-9 ? scale(d, 1 / dist) : { x: 1, y: 0 };
+  const invA = 1 / a.mass;
+  const invB = 1 / b.mass;
+  const invSum = invA + invB;
+  const penetration = minDist - dist;
+  a.pos = sub(a.pos, scale(n, (penetration * invA) / invSum));
+  b.pos = add(b.pos, scale(n, (penetration * invB) / invSum));
+
+  const vn = dot(sub(a.knockbackVel, b.knockbackVel), n);
+  if (vn > 0) {
+    const j = ((1 + bounce) * vn) / invSum;
+    a.knockbackVel = sub(a.knockbackVel, scale(n, j * invA));
+    b.knockbackVel = add(b.knockbackVel, scale(n, j * invB));
+  }
+  return true;
+}
+
+/** Push a unit out of a static circle (obstacle). */
+export function resolveUnitVsCircle(
+  unit: Unit,
+  center: Vec2,
+  radius: number,
+  bounce: number,
+): boolean {
+  return pushOut(unit, signedDistance({ type: 'circle', center, radius }, unit.pos), bounce);
+}
+
+/** Push a unit out of a static shape (impassable terrain). */
+export function resolveUnitVsShape(unit: Unit, shape: Shape, bounce: number): boolean {
+  return pushOut(unit, signedDistance(shape, unit.pos), bounce);
+}
+
+/** Keep a unit fully inside the world rectangle (0,0)-(width,height). */
+export function clampToBounds(unit: Unit, width: number, height: number, bounce: number): void {
+  const r = unit.radius;
+  if (unit.pos.x < r) {
+    unit.pos = { x: r, y: unit.pos.y };
+    bounceOff(unit, { x: 1, y: 0 }, bounce);
+  } else if (unit.pos.x > width - r) {
+    unit.pos = { x: width - r, y: unit.pos.y };
+    bounceOff(unit, { x: -1, y: 0 }, bounce);
+  }
+  if (unit.pos.y < r) {
+    unit.pos = { x: unit.pos.x, y: r };
+    bounceOff(unit, { x: 0, y: 1 }, bounce);
+  } else if (unit.pos.y > height - r) {
+    unit.pos = { x: unit.pos.x, y: height - r };
+    bounceOff(unit, { x: 0, y: -1 }, bounce);
+  }
+}

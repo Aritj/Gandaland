@@ -1,0 +1,34 @@
+{
+  "$schema": "../../../../docs/map.schema.json",
+  "formatVersion": 1,
+  "id": "pillars",
+  "name": "Pillars of Ash",
+  "author": "Gandaland",
+  "description": "Three basalt pillars block shots and give you something to bounce off.",
+  "modes": ["lava-arena"],
+  "size": { "width": 1600, "height": 1600 },
+  "terrain": {
+    "lava": { "name": "Lava", "damagePerSecond": 14, "color": "#c2410c", "emissive": true },
+    "ground": { "name": "Basalt", "color": "#3a3534", "outline": "#ffb347" }
+  },
+  "background": "lava",
+  "regions": [
+    {
+      "id": "platform",
+      "terrain": "ground",
+      "shape": { "type": "circle", "center": { "x": 800, "y": 800 }, "radius": 540 }
+    }
+  ],
+  "obstacles": [
+    { "id": "pillar-n", "center": { "x": 800, "y": 620 }, "radius": 46, "color": "#57534e" },
+    { "id": "pillar-sw", "center": { "x": 644, "y": 890 }, "radius": 46, "color": "#57534e" },
+    { "id": "pillar-se", "center": { "x": 956, "y": 890 }, "radius": 46, "color": "#57534e" }
+  ],
+  "spawns": {
+    "type": "ring",
+    "center": { "x": 800, "y": 800 },
+    "radius": 400,
+    "groupSpacing": 70,
+    "angleOffset": -60
+  }
+}

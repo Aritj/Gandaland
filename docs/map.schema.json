@@ -1,0 +1,400 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "formatVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "modes": {
+      "minItems": 1,
+      "maxItems": 16,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      }
+    },
+    "size": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 8000
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 8000
+        }
+      },
+      "required": ["width", "height"]
+    },
+    "terrain": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "damagePerSecond": {
+            "default": 0,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "impassable": {
+            "default": false,
+            "type": "boolean"
+          },
+          "blocksProjectiles": {
+            "default": false,
+            "type": "boolean"
+          },
+          "speedMultiplier": {
+            "default": 1,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "outline": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "emissive": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": ["color"]
+      }
+    },
+    "background": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "regions": {
+      "default": [],
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "terrain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "shape": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "circle"
+                  },
+                  "center": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "minimum": -8000,
+                        "maximum": 8000
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": -8000,
+                        "maximum": 8000
+                      }
+                    },
+                    "required": ["x", "y"]
+                  },
+                  "radius": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 8000
+                  }
+                },
+                "required": ["type", "center", "radius"]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "rect"
+                  },
+                  "center": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "minimum": -8000,
+                        "maximum": 8000
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": -8000,
+                        "maximum": 8000
+                      }
+                    },
+                    "required": ["x", "y"]
+                  },
+                  "width": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 8000
+                  },
+                  "height": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 8000
+                  }
+                },
+                "required": ["type", "center", "width", "height"]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "polygon"
+                  },
+                  "points": {
+                    "minItems": 3,
+                    "maxItems": 64,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": -8000,
+                          "maximum": 8000
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": -8000,
+                          "maximum": 8000
+                        }
+                      },
+                      "required": ["x", "y"]
+                    }
+                  }
+                },
+                "required": ["type", "points"]
+              }
+            ]
+          }
+        },
+        "required": ["terrain", "shape"]
+      }
+    },
+    "obstacles": {
+      "default": [],
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "center": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "minimum": -8000,
+                "maximum": 8000
+              },
+              "y": {
+                "type": "number",
+                "minimum": -8000,
+                "maximum": 8000
+              }
+            },
+            "required": ["x", "y"]
+          },
+          "radius": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 8000
+          },
+          "blocksUnits": {
+            "default": true,
+            "type": "boolean"
+          },
+          "blocksProjectiles": {
+            "default": true,
+            "type": "boolean"
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          }
+        },
+        "required": ["center", "radius"]
+      }
+    },
+    "spawns": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "ring"
+            },
+            "center": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "minimum": -8000,
+                  "maximum": 8000
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": -8000,
+                  "maximum": 8000
+                }
+              },
+              "required": ["x", "y"]
+            },
+            "radius": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 8000
+            },
+            "groupSpacing": {
+              "default": 60,
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 8000
+            },
+            "angleOffset": {
+              "default": -90,
+              "type": "number"
+            }
+          },
+          "required": ["type", "center", "radius"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "fixed"
+            },
+            "layouts": {
+              "minItems": 1,
+              "maxItems": 16,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "teams": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 16
+                  },
+                  "points": {
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "minimum": -8000,
+                            "maximum": 8000
+                          },
+                          "y": {
+                            "type": "number",
+                            "minimum": -8000,
+                            "maximum": 8000
+                          }
+                        },
+                        "required": ["x", "y"]
+                      }
+                    }
+                  }
+                },
+                "required": ["teams", "points"]
+              }
+            }
+          },
+          "required": ["type", "layouts"]
+        }
+      ]
+    }
+  },
+  "required": [
+    "formatVersion",
+    "id",
+    "name",
+    "author",
+    "modes",
+    "size",
+    "terrain",
+    "background",
+    "spawns"
+  ]
+}

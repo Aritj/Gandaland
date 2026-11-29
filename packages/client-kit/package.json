@@ -1,0 +1,17 @@
+{
+  "name": "@gandaland/client-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Client-side building blocks shared by the client app and mode client entries.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@gandaland/engine": "workspace:*",
+    "pixi.js": "^8.23.0"
+  }
+}

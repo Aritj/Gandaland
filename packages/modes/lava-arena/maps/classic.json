@@ -1,0 +1,28 @@
+{
+  "$schema": "../../../../docs/map.schema.json",
+  "formatVersion": 1,
+  "id": "classic",
+  "name": "Classic Caldera",
+  "author": "Gandaland",
+  "description": "A round rock platform in a sea of lava. No cover, no mercy.",
+  "modes": ["lava-arena"],
+  "size": { "width": 1600, "height": 1600 },
+  "terrain": {
+    "lava": { "name": "Lava", "damagePerSecond": 14, "color": "#c2410c", "emissive": true },
+    "ground": { "name": "Basalt", "color": "#3f3431", "outline": "#ffb347" }
+  },
+  "background": "lava",
+  "regions": [
+    {
+      "id": "platform",
+      "terrain": "ground",
+      "shape": { "type": "circle", "center": { "x": 800, "y": 800 }, "radius": 520 }
+    }
+  ],
+  "spawns": {
+    "type": "ring",
+    "center": { "x": 800, "y": 800 },
+    "radius": 380,
+    "groupSpacing": 70
+  }
+}

@@ -1,0 +1,14 @@
+{
+  // Tests and scripts run in Node, so they get Node types. Package source does not.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["node"]
+  },
+  "include": [
+    "packages/**/*.test.ts",
+    "packages/engine/src/test-utils.ts",
+    "scripts",
+    "vitest.config.ts"
+  ]
+}

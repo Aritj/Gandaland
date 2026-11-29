@@ -1,0 +1,98 @@
+:root {
+  color-scheme: dark;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #120a08;
+  color: #f5f5f4;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+}
+
+#app canvas {
+  display: block;
+}
+
+.hud-bottom {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 320px;
+  pointer-events: none;
+}
+
+.hud-hp {
+  height: 16px;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid #44403c;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.hud-hp > div {
+  height: 100%;
+  background: linear-gradient(#4ade80, #16a34a);
+  transition: width 80ms linear;
+}
+
+.hud-hp-label {
+  margin-top: 4px;
+  text-align: center;
+  font-size: 12px;
+  color: #d6d3d1;
+}
+
+.hud-help {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.hud-help kbd {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 4px;
+  border: 1px solid #57534e;
+  border-radius: 3px;
+  text-align: center;
+  font-family: inherit;
+  background: #292524;
+}
+
+.hud-center {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 28px;
+  font-weight: 600;
+  text-shadow: 0 2px 8px #000;
+  pointer-events: none;
+  text-align: center;
+}
+
+.hud-center small {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
+  margin-top: 6px;
+}
