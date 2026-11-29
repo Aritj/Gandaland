@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import { isObstacle, isUnit, type Entity, type Vec2 } from '@gandaland/engine';
+import { STATUS_TAGS, isObstacle, isUnit, type Entity, type Vec2 } from '@gandaland/engine';
 import type { EntityView, RenderComponent, RenderContext } from './render-registry.js';
 
 const NEUTRAL_COLOR = 0x9ca3af;
@@ -25,6 +25,9 @@ export const unitRenderer: RenderComponent = {
         root.position.set(pos.x, pos.y);
         root.visible = entity.alive;
         if (!entity.alive) return;
+        // Hidden units only reach allies (and their owner): draw them see-through.
+        const hidden = entity.statuses.some((s) => s.tags.includes(STATUS_TAGS.hidden));
+        root.alpha = hidden ? 0.4 : 1;
 
         if (entity.hp < lastHp) flash = 0.12;
         lastHp = entity.hp;

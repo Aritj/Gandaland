@@ -63,10 +63,9 @@ client's `OnlineGame`.
   is a command. The server applies exactly one per tick (two if a backlog builds) and echoes
   the last applied `seq` as `ack` in each snapshot. That makes the server's state comparable
   1:1 with the client's prediction history.
-- **Snapshots**: per player, every tick by default: all entities (rounded numbers), terrain
-  only when it changed for that player, gameplay events (damage, deaths), and the mode's
-  per-player state. Per-player visibility filtering (invisibility) hooks into the runner's
-  snapshot step.
+- **Snapshots**: per player, every tick by default: the entities that player's team may see
+  (rounded numbers; invisible enemies are left out), terrain only when it changed for that
+  player, gameplay events (damage, deaths), and the mode's per-player state.
 - **Prediction** (`prediction.ts`): the local wizard is simulated with the same engine code in
   a private world that holds only static geometry. On each snapshot, if `history[ack]` differs
   from the server (knockback, bumping into other players), the client adopts the server state
@@ -116,6 +115,13 @@ client's `OnlineGame`.
   friendly-fire collision rules live in the engine.
 - **Effects**: `world.emitEffect({ kind, pos, ... })` is a visual-only event forwarded in
   snapshots. Clients draw it with whatever renderer the mode registered for that kind.
+- **Status effects, zones and links**: timed objects with hooks. Statuses sit on units (tick
+  before movement, end on expiry, death, respawn or cast) and can intercept projectiles. Zones
+  are areas on the ground; links join two entities and break when either end goes. Each step:
+  statuses → zones → links → movement → collisions → projectiles → hazards → expiry.
+- **Visibility**: `snapshotEntities(world, { teamId })` leaves out enemies with the `hidden`
+  status tag, and links attached to them. The runner builds one list per team, so an invisible
+  wizard's position never reaches enemy clients.
 - **Kill credit**: the last enemy hit within the credit window gets the kill. So does the
   attacker who knocked the victim off safe ground, if the victim never made it back, however
   long the swim.

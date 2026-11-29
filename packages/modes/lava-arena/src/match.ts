@@ -273,7 +273,7 @@ export class LavaArenaMatch implements MatchController {
     this.round++;
     this.eliminated = [];
     this.roundKills = new Map();
-    this.world.clearProjectiles();
+    this.world.clearTransient(); // projectiles, meteor markers, wells, tethers
     if (this.initialPlatform) {
       this.world.terrain.setRegionShape(this.config.platform.regionId, this.initialPlatform);
     }

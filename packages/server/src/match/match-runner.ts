@@ -1,6 +1,6 @@
 import {
   snapshotAbilities,
-  snapshotEntity,
+  snapshotEntities,
   snapshotTerrain,
   type EntitySnapshot,
   type GameEventSnapshot,
@@ -189,14 +189,22 @@ export class MatchRunner {
 
   private sendSnapshots(): void {
     const { world } = this.controller;
-    // Per-player visibility filtering (invisibility, fog) hooks in here in a later milestone.
-    const entities: EntitySnapshot[] = [...world.entities.values()].map(snapshotEntity);
+    // What each team may see (invisible enemies are left out), built once per team.
+    const byTeam = new Map<string, EntitySnapshot[]>();
+    const entitiesFor = (teamId: string | null): EntitySnapshot[] => {
+      const key = teamId ?? '';
+      let list = byTeam.get(key);
+      if (!list) byTeam.set(key, (list = snapshotEntities(world, { teamId })));
+      return list;
+    };
     const events = this.events.splice(0);
     for (const p of this.players.values()) {
       if (p.conn.bufferedAmount > MAX_BUFFERED_BYTES) continue;
       const terrainChanged = p.terrainVersion !== world.terrain.version;
       p.terrainVersion = world.terrain.version;
       const unit = this.controller.controlledUnit(p.id);
+      // Players without a unit spectate and see everything.
+      const entities = unit ? entitiesFor(unit.teamId) : snapshotEntities(world);
       p.conn.send({
         type: 'snapshot',
         tick: world.tick,

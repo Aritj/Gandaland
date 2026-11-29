@@ -72,8 +72,31 @@ export const fireball = defineAbility<FireballStats>({
 
 ### Useful helpers on `world`
 
-`spawnProjectile`, `projectileOwner`, `dealDamage`, `applyKnockback`, `teleport`,
-`unitsInRadius`, `isEnemy` / `isAlly` / `canAffect`, `emitEffect`, `rng`, `time`, `terrain`.
+`spawnProjectile`, `projectileOwner`, `dealDamage`, `applyKnockback`, `creditHit` (kill
+credit for effects that are neither damage nor knockback, e.g. Swap), `teleport`,
+`unitsInRadius`, `traceLine` (instant lines like Lightning), `isEnemy` / `isAlly` /
+`canAffect`, `isHidden`, `emitEffect`, `rng`, `time`, `terrain`.
+
+### Building blocks beyond projectiles
+
+Every one of these takes hooks, so the behavior stays in your ability's file.
+
+| Building block     | API                                                                                                                       | Examples                                  |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| **Status effects** | `world.addStatus(unit, { id, duration, tags?, breaksOnCast?, hooks })`; hooks `onTick`, `onRemove`, `interceptProjectile` | Spell Shield, Invisibility, Thrust (dash) |
+| **Zones**          | `world.spawnZone({ owner, pos, radius, lifetime, renderKey, hooks })`; hooks `onTick`, `onExpire`                         | Meteor (warning marker), Gravity Well     |
+| **Links**          | `world.spawnLink({ owner, a, b, lifetime, renderKey, hooks })`; hooks `onTick`, `onExpire`, `onBreak`                     | Tether                                    |
+
+- Re-adding a status with the same `id` replaces it. Statuses end on death and respawn.
+- The `hidden` tag (`STATUS_TAGS.hidden`) is understood by the engine: the server doesn't
+  send the unit to enemies at all, allies see it faded, and enemy unit-targeting and Homing Orb
+  ignore it. With `breaksOnCast: true` the status ends as soon as the unit casts anything.
+- `interceptProjectile` returning true skips the projectile's own `onHitUnit` (Spell Shield
+  reflects it by flipping its velocity and taking ownership).
+- Links break by themselves when either end dies or disappears. Zones, links and projectiles
+  are cleared between Lava Arena rounds.
+
+All thirteen Lava Arena spells in `packages/modes/lava-arena/src/spells/` are worked examples.
 
 ## 2. Register it
 
@@ -91,7 +114,10 @@ Price with the economy in mind (`config.economy`): a round pays 10 gold to every
 In the mode's client entry:
 
 - `registerRenderers`: a `RenderComponent` for each new `renderKey` (e.g. the fireball's glowing
-  core and trail).
+  core and trail). Zones and links are entities too: set `root.zIndex` below 0 to draw them
+  under units, and use `ctx.entity(id)` to find both ends of a link. Status visuals (the
+  shield bubble) go in the mode's unit renderer (`wizardRenderer`), which sees each unit's
+  `statuses`.
 - `registerEffects`: an `EffectRenderer` for each effect `kind` you emit (`duration` plus a
   `draw(g, effect, t)` that is called every frame with t from 0 to 1).
 
@@ -99,6 +125,7 @@ See `packages/modes/lava-arena/src/client/visuals.ts`.
 
 ## 4. Test it
 
-Add a test next to the existing ones (`packages/modes/lava-arena/src/match.test.ts`): build an
-arena world, grant the ability, `world.abilities.cast(...)`, step the world, and assert on HP,
-knockback, position and effects.
+Add a test next to the existing ones (`packages/modes/lava-arena/src/spells/spells.test.ts`):
+build an arena world, grant the ability, cast it, step the world, and assert on HP, knockback,
+position and effects. To try it by hand, start a **Sandbox** match: its panel adds any spell,
+changes its level, turns cooldowns off and places dummies.

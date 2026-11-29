@@ -17,19 +17,29 @@ import { AbilitySystem } from '../abilities/ability-system.js';
 import { EventBus } from './events.js';
 import {
   Layer,
+  STATUS_TAGS,
   createUnit,
+  isLink,
   isObstacle,
   isProjectile,
   isUnit,
+  isZone,
   layersInteract,
   type Entity,
   type EntityBase,
   type HitResponse,
+  type Link,
+  type LinkOptions,
   type Obstacle,
   type Projectile,
   type ProjectileOptions,
+  type StatusEffect,
+  type StatusEndReason,
+  type StatusOptions,
   type Unit,
   type UnitOptions,
+  type Zone,
+  type ZoneOptions,
 } from './entity.js';
 import type { EntityId, TeamId } from './ids.js';
 
@@ -120,6 +130,17 @@ export interface EffectOptions {
   /** The entity responsible (the caster, not the projectile). Null for environment. */
   source?: EntityBase | null;
   cause?: string;
+}
+
+/** What a line trace touched first. */
+export interface TraceHit {
+  /** Where the trace stopped (the center of the traced circle at contact). */
+  point: Vec2;
+  /** 0..1 along the line. */
+  t: number;
+  unit: Unit | null;
+  /** Null for a unit hit, or for terrain that blocks projectiles. */
+  obstacle: Obstacle | null;
 }
 
 /** The generic simulation. Knows nothing about any game mode. */
@@ -222,14 +243,159 @@ export class World {
     return p.ownerId === null ? undefined : this.getUnit(p.ownerId);
   }
 
+  *zones(): Iterable<Zone> {
+    for (const e of this.entities.values()) if (isZone(e)) yield e;
+  }
+
+  *links(): Iterable<Link> {
+    for (const e of this.entities.values()) if (isLink(e)) yield e;
+  }
+
+  spawnZone(opts: ZoneOptions): Zone {
+    const z: Zone = {
+      id: this.nextId++,
+      kind: 'zone',
+      renderKey: opts.renderKey,
+      pos: { ...opts.pos },
+      radius: opts.radius,
+      teamId: opts.owner?.teamId ?? null,
+      layers: Layer.None,
+      collidesWith: Layer.None,
+      ownerId: opts.owner?.id ?? null,
+      abilityId: opts.abilityId ?? null,
+      createdAt: this.time,
+      expiresAt: this.time + opts.lifetime,
+      hooks: opts.hooks ?? {},
+    };
+    this.entities.set(z.id, z);
+    return z;
+  }
+
+  spawnLink(opts: LinkOptions): Link {
+    const l: Link = {
+      id: this.nextId++,
+      kind: 'link',
+      renderKey: opts.renderKey,
+      pos: lerp(opts.a.pos, opts.b.pos, 0.5),
+      radius: 0,
+      teamId: opts.owner?.teamId ?? null,
+      layers: Layer.None,
+      collidesWith: Layer.None,
+      ownerId: opts.owner?.id ?? null,
+      abilityId: opts.abilityId ?? null,
+      a: opts.a.id,
+      b: opts.b.id,
+      createdAt: this.time,
+      expiresAt: this.time + opts.lifetime,
+      hooks: opts.hooks ?? {},
+    };
+    this.entities.set(l.id, l);
+    return l;
+  }
+
   /** Remove every projectile (e.g. between rounds). */
   clearProjectiles(): void {
     for (const p of [...this.projectiles()]) this.entities.delete(p.id);
   }
 
+  /** Remove every projectile, zone and link (between rounds). Statuses end on revive. */
+  clearTransient(): void {
+    for (const e of [...this.entities.values()]) {
+      if (isProjectile(e) || isZone(e) || isLink(e)) this.entities.delete(e.id);
+    }
+  }
+
   /** Living units whose bodies overlap a circle. */
   unitsInRadius(center: Vec2, radius: number): Unit[] {
     return [...this.units()].filter((u) => u.alive && distance(u.pos, center) <= radius + u.radius);
+  }
+
+  /**
+   * Trace a circle of `radius` (0 for a thin line) from `from` to `to`: the first living unit
+   * passing `filter`, obstacle or projectile-blocking terrain it touches. Null if none.
+   */
+  traceLine(
+    from: Vec2,
+    to: Vec2,
+    radius: number,
+    filter: (unit: Unit) => boolean = () => true,
+  ): TraceHit | null {
+    let best: TraceHit | null = null;
+    const consider = (t: number, unit: Unit | null, obstacle: Obstacle | null): void => {
+      if (!best || t < best.t) best = { t, point: lerp(from, to, t), unit, obstacle };
+    };
+    for (const u of this.units()) {
+      if (!u.alive || !filter(u)) continue;
+      const t = sweptCircleHit(from, to, radius, u.pos, u.radius);
+      if (t !== null) consider(t, u, null);
+    }
+    for (const o of this.obstacles()) {
+      if (!o.blocksProjectiles) continue;
+      const t = sweptCircleHit(from, to, radius, o.pos, o.radius);
+      if (t !== null) consider(t, null, o);
+    }
+    const samples = Math.max(4, Math.ceil(distance(from, to) / 24));
+    for (let i = 1; i <= samples; i++) {
+      if (this.terrain.sample(lerp(from, to, i / samples)).type.blocksProjectiles) {
+        consider((i - 1) / samples, null, null);
+        break;
+      }
+    }
+    return best;
+  }
+
+  // ---- statuses ---------------------------------------------------------------------------
+
+  /** Put a status on a unit, replacing one with the same id. */
+  addStatus(unit: Unit, opts: StatusOptions): StatusEffect {
+    const old = unit.statuses.find((s) => s.id === opts.id);
+    if (old) this.endStatus(unit, old, 'replaced');
+    const status: StatusEffect = {
+      id: opts.id,
+      sourceId: opts.source?.id ?? null,
+      appliedAt: this.time,
+      expiresAt: this.time + opts.duration,
+      tags: opts.tags ?? [],
+      breaksOnCast: opts.breaksOnCast ?? false,
+      hooks: opts.hooks ?? {},
+    };
+    unit.statuses.push(status);
+    return status;
+  }
+
+  removeStatus(unit: Unit, id: string, reason: StatusEndReason = 'removed'): boolean {
+    const s = unit.statuses.find((x) => x.id === id);
+    if (s) this.endStatus(unit, s, reason);
+    return s !== undefined;
+  }
+
+  hasStatus(unit: Unit, id: string): boolean {
+    return unit.statuses.some((s) => s.id === id);
+  }
+
+  hasTag(unit: Unit, tag: string): boolean {
+    return unit.statuses.some((s) => s.tags.includes(tag));
+  }
+
+  /** Invisible to enemies (they don't get it in snapshots and shouldn't be able to target it). */
+  isHidden(unit: Unit): boolean {
+    return this.hasTag(unit, STATUS_TAGS.hidden);
+  }
+
+  /** End statuses that break when the unit casts (called by the ability system). */
+  breakStatusesOnCast(unit: Unit): void {
+    for (const s of unit.statuses.filter((x) => x.breaksOnCast)) this.endStatus(unit, s, 'cast');
+  }
+
+  private clearStatuses(unit: Unit, reason: StatusEndReason): void {
+    for (const s of [...unit.statuses]) this.endStatus(unit, s, reason);
+  }
+
+  private endStatus(unit: Unit, status: StatusEffect, reason: StatusEndReason): void {
+    const i = unit.statuses.indexOf(status);
+    if (i < 0) return;
+    unit.statuses.splice(i, 1);
+    status.hooks.onRemove?.(this, unit, status, reason);
   }
 
   /** Instantly move a unit (clamped to the world); cancels its move order. */
@@ -291,7 +457,7 @@ export class World {
     if (!this.canAffect(source, target, 'damage')) return 0;
     const dealt = Math.min(amount, target.hp);
     target.hp -= dealt;
-    this.recordAttacker(target, source);
+    this.creditHit(target, source);
     const growth = this.config.knockbackGrowth;
     if (growth.enabled && source) {
       target.knockbackMul = Math.min(growth.max, target.knockbackMul + dealt * growth.perDamage);
@@ -315,7 +481,7 @@ export class World {
     if (!this.canAffect(source, target, 'knockback')) return false;
     const effective = scale(impulse, target.knockbackMul / target.mass);
     target.knockbackVel = add(target.knockbackVel, effective);
-    this.recordAttacker(target, source);
+    this.creditHit(target, source);
     this.events.emit('knockback', { targetId: target.id, sourceId: source?.id ?? null, impulse });
     return true;
   }
@@ -327,6 +493,7 @@ export class World {
     unit.moveTarget = null;
     unit.vel = { x: 0, y: 0 };
     unit.knockbackVel = { x: 0, y: 0 };
+    this.clearStatuses(unit, 'death');
     const { killerId, assistIds } = this.creditFor(unit);
     this.events.emit('death', { unitId: unit.id, killerId, assistIds, cause });
   }
@@ -341,9 +508,14 @@ export class World {
     unit.knockbackMul = 1;
     unit.recentAttackers.clear();
     unit.lastSafeAt = this.time;
+    this.clearStatuses(unit, 'removed');
   }
 
-  private recordAttacker(target: Unit, source: EntityBase | null): void {
+  /**
+   * Remember an enemy's hit for kill credit. `dealDamage` and `applyKnockback` do this; call it
+   * directly for effects that are neither (e.g. swapping positions with someone).
+   */
+  creditHit(target: Unit, source: EntityBase | null): void {
     if (source && source.id !== target.id && this.isEnemy(source, target)) {
       target.recentAttackers.set(source.id, this.time);
     }
@@ -375,14 +547,23 @@ export class World {
 
   // ---- simulation -------------------------------------------------------------------------
 
+  /**
+   * One tick: statuses, zones and links act (they may push units) → movement → collisions →
+   * projectiles → terrain hazards → expired statuses end.
+   */
   step(dt: number): void {
     const units = [...this.units()].filter((u) => u.alive);
 
+    this.tickStatuses(units, dt);
+    this.stepZones(dt);
+    this.stepLinks(dt);
+
     for (const u of units) {
+      if (!u.alive) continue;
       stepUnitMotion(u, dt, this.config.motion, this.terrain.sample(u.pos).type.speedMultiplier);
     }
 
-    this.resolveCollisions(units);
+    this.resolveCollisions(units.filter((u) => u.alive));
     this.stepProjectiles(dt);
 
     for (const u of units) {
@@ -397,6 +578,67 @@ export class World {
 
     this.time += dt;
     this.tick++;
+    for (const u of this.units()) {
+      for (const s of [...u.statuses])
+        if (this.expired(s.expiresAt)) this.endStatus(u, s, 'expired');
+    }
+    for (const l of this.links()) this.placeLink(l);
+  }
+
+  /**
+   * Has `at` passed by the end of the next `dt`? With a little slack, so summed-up float steps
+   * (15 × 1/30 = 0.49999…) don't run timers one tick long.
+   */
+  private expired(at: number, dt = 0): boolean {
+    return this.time + dt >= at - 1e-6;
+  }
+
+  private tickStatuses(units: readonly Unit[], dt: number): void {
+    for (const u of units) {
+      for (const s of [...u.statuses]) {
+        if (u.alive && u.statuses.includes(s)) s.hooks.onTick?.(this, u, s, dt);
+      }
+    }
+  }
+
+  // ---- zones and links ----------------------------------------------------------------------
+
+  private stepZones(dt: number): void {
+    for (const z of [...this.zones()]) {
+      if (!this.entities.has(z.id)) continue;
+      z.hooks.onTick?.(this, z, dt);
+      if (this.entities.has(z.id) && this.expired(z.expiresAt, dt)) {
+        z.hooks.onExpire?.(this, z);
+        this.entities.delete(z.id);
+      }
+    }
+  }
+
+  private stepLinks(dt: number): void {
+    for (const l of [...this.links()]) {
+      if (!this.entities.has(l.id)) continue;
+      if (!this.linkIntact(l)) {
+        l.hooks.onBreak?.(this, l);
+        this.entities.delete(l.id);
+        continue;
+      }
+      l.hooks.onTick?.(this, l, dt);
+      if (this.entities.has(l.id) && this.expired(l.expiresAt, dt)) {
+        l.hooks.onExpire?.(this, l);
+        this.entities.delete(l.id);
+      }
+    }
+  }
+
+  private linkIntact(l: Link): boolean {
+    const alive = (e: Entity | undefined): boolean => !!e && (!isUnit(e) || e.alive);
+    return alive(this.entities.get(l.a)) && alive(this.entities.get(l.b));
+  }
+
+  private placeLink(l: Link): void {
+    const a = this.entities.get(l.a);
+    const b = this.entities.get(l.b);
+    if (a && b) l.pos = lerp(a.pos, b.pos, 0.5);
   }
 
   // ---- projectiles --------------------------------------------------------------------------
@@ -411,11 +653,13 @@ export class World {
       const from = p.pos;
       starts.set(p.id, from);
       const to = add(from, scale(p.vel, dt));
-      if (this.sweepProjectile(p, from, to)) continue;
+      const result = this.sweepProjectile(p, from, to);
+      if (result === 'destroyed') continue;
       const r = p.radius;
-      if (to.x < -r || to.y < -r || to.x > width + r || to.y > height + r) {
+      const out = p.pos.x < -r || p.pos.y < -r || p.pos.x > width + r || p.pos.y > height + r;
+      if (out && result === 'moved') {
         this.entities.delete(p.id);
-      } else if (this.time + dt >= p.expiresAt) {
+      } else if (this.expired(p.expiresAt, dt)) {
         p.hooks.onExpire?.(this, p);
         this.entities.delete(p.id);
       }
@@ -423,8 +667,15 @@ export class World {
     this.collideProjectiles(starts);
   }
 
-  /** Move a projectile along its path, resolving hits in order. Returns true if destroyed. */
-  private sweepProjectile(p: Projectile, from: Vec2, to: Vec2): boolean {
+  /**
+   * Move a projectile along its path, resolving hits in order. A status on the unit hit (a
+   * spell shield) may intercept it, which stops it at the contact point for this tick.
+   */
+  private sweepProjectile(
+    p: Projectile,
+    from: Vec2,
+    to: Vec2,
+  ): 'destroyed' | 'intercepted' | 'moved' {
     type Hit = { t: number; unit: Unit } | { t: number; obstacle: Obstacle | null };
     const hits: Hit[] = [];
     for (const u of this.units()) {
@@ -453,6 +704,11 @@ export class World {
       let response: HitResponse;
       if ('unit' in hit) {
         if (!hit.unit.alive) continue;
+        if (this.interceptedByStatus(p, hit.unit)) {
+          // It still overlaps the unit: don't let it be intercepted (or hit it) again.
+          p.hitIds.add(hit.unit.id);
+          return this.entities.has(p.id) ? 'intercepted' : 'destroyed';
+        }
         p.hitIds.add(hit.unit.id);
         response = p.hooks.onHitUnit?.(this, p, hit.unit) ?? 'destroy';
       } else {
@@ -460,10 +716,17 @@ export class World {
       }
       if (response === 'destroy' || !this.entities.has(p.id)) {
         this.entities.delete(p.id);
-        return true;
+        return 'destroyed';
       }
     }
     p.pos = to;
+    return 'moved';
+  }
+
+  private interceptedByStatus(p: Projectile, unit: Unit): boolean {
+    for (const s of [...unit.statuses]) {
+      if (s.hooks.interceptProjectile?.(this, unit, s, p)) return true;
+    }
     return false;
   }
 

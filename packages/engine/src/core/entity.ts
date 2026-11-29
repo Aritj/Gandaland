@@ -30,6 +30,51 @@ export interface AbilitySlot {
   readyAt: number;
 }
 
+/**
+ * Status tags the engine itself understands. Modes can use other tags freely (clients get
+ * every tag for rendering).
+ * - `hidden`: enemies don't receive the unit in snapshots; allies see it faded.
+ */
+export const STATUS_TAGS = { hidden: 'hidden' } as const;
+
+/** Why a status ended. */
+export type StatusEndReason = 'expired' | 'removed' | 'death' | 'cast' | 'replaced';
+
+export interface StatusHooks {
+  /** Every tick, before movement. */
+  onTick?(world: World, unit: Unit, status: StatusEffect, dt: number): void;
+  onRemove?(world: World, unit: Unit, status: StatusEffect, reason: StatusEndReason): void;
+  /**
+   * A projectile is about to hit this unit. Return true if the status handled it (e.g.
+   * reflected it): the projectile's own `onHitUnit` is then skipped, and it stays where it
+   * touched the unit until next tick.
+   */
+  interceptProjectile?(world: World, unit: Unit, status: StatusEffect, p: Projectile): boolean;
+}
+
+/** A timed condition on a unit (shield, invisibility, a dash...). */
+export interface StatusEffect {
+  /** Applying an id the unit already has replaces the old one. */
+  id: string;
+  sourceId: EntityId | null;
+  appliedAt: number;
+  expiresAt: number;
+  tags: readonly string[];
+  /** Removed (reason "cast") when the unit casts an ability. */
+  breaksOnCast: boolean;
+  hooks: StatusHooks;
+}
+
+export interface StatusOptions {
+  id: string;
+  /** Seconds. */
+  duration: number;
+  source?: EntityBase | null;
+  tags?: readonly string[];
+  breaksOnCast?: boolean;
+  hooks?: StatusHooks;
+}
+
 export interface Unit extends EntityBase {
   kind: 'unit';
   playerId: PlayerId | null;
@@ -55,6 +100,7 @@ export interface Unit extends EntityBase {
   recentAttackers: Map<EntityId, number>;
   /** Last sim time the unit stood on harmless terrain (hazard kill credit). */
   lastSafeAt: number;
+  statuses: StatusEffect[];
 }
 
 export interface Obstacle extends EntityBase {
@@ -95,11 +141,48 @@ export interface Projectile extends EntityBase {
   hooks: ProjectileHooks;
 }
 
-export type Entity = Unit | Obstacle | Projectile;
+export interface TimedHooks<T> {
+  /** Every tick while it lasts. */
+  onTick?(world: World, self: T, dt: number): void;
+  /** Its time ran out (not called when removed early). */
+  onExpire?(world: World, self: T): void;
+}
+
+/**
+ * A lasting area on the ground (a meteor's warning marker, a gravity well). Doesn't collide
+ * with anything; its hooks do the work.
+ */
+export interface Zone extends EntityBase {
+  kind: 'zone';
+  ownerId: EntityId | null;
+  abilityId: string | null;
+  createdAt: number;
+  expiresAt: number;
+  hooks: TimedHooks<Zone>;
+}
+
+/**
+ * A connection between two entities (a tether). `pos` follows their midpoint. It breaks when
+ * either end dies or is removed.
+ */
+export interface Link extends EntityBase {
+  kind: 'link';
+  ownerId: EntityId | null;
+  abilityId: string | null;
+  a: EntityId;
+  b: EntityId;
+  createdAt: number;
+  expiresAt: number;
+  hooks: TimedHooks<Link> & { onBreak?(world: World, self: Link): void };
+}
+
+export type Entity = Unit | Obstacle | Projectile | Zone | Link;
 
 export const isUnit = (e: EntityBase): e is Unit => e.kind === 'unit';
 export const isObstacle = (e: EntityBase): e is Obstacle => e.kind === 'obstacle';
 export const isProjectile = (e: EntityBase): e is Projectile => e.kind === 'projectile';
+export const isZone = (e: EntityBase): e is Zone => e.kind === 'zone';
+export const isLink = (e: EntityBase): e is Link => e.kind === 'link';
 
 export function layersInteract(a: EntityBase, b: EntityBase): boolean {
   return (a.layers & b.collidesWith) !== 0 && (b.layers & a.collidesWith) !== 0;
@@ -143,6 +226,7 @@ export function createUnit(id: EntityId, opts: UnitOptions): Unit {
     abilities: [],
     recentAttackers: new Map(),
     lastSafeAt: 0,
+    statuses: [],
   };
 }
 
@@ -158,4 +242,26 @@ export interface ProjectileOptions {
   /** Defaults to the owner's team. */
   teamId?: TeamId | null;
   hooks?: ProjectileHooks;
+}
+
+export interface ZoneOptions {
+  owner: Unit | null;
+  pos: Vec2;
+  radius: number;
+  /** Seconds until it expires. */
+  lifetime: number;
+  renderKey: string;
+  abilityId?: string | null;
+  hooks?: TimedHooks<Zone>;
+}
+
+export interface LinkOptions {
+  owner: Unit | null;
+  a: EntityBase;
+  b: EntityBase;
+  /** Seconds until it expires. */
+  lifetime: number;
+  renderKey: string;
+  abilityId?: string | null;
+  hooks?: Link['hooks'];
 }

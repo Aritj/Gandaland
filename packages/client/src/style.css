@@ -1058,6 +1058,121 @@ input[type='checkbox'] {
   min-width: 120px;
 }
 
+/* ---------- Sandbox panel ---------- */
+
+.sandbox-panel {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 250px;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: rgba(10, 6, 5, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  pointer-events: auto;
+}
+
+.sandbox-panel h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.sandbox-panel .sb-section {
+  margin: 10px 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sb-spell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  opacity: 0.65;
+}
+
+.sb-spell.owned {
+  opacity: 1;
+}
+
+.sb-spell .sb-icon {
+  width: 20px;
+  text-align: center;
+}
+
+.sb-spell .sb-name {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sb-spell kbd {
+  min-width: 1.4em;
+  padding: 0 4px;
+  border: 1px solid #57534e;
+  border-radius: 3px;
+  text-align: center;
+  font-family: inherit;
+  font-size: 11px;
+  background: #292524;
+}
+
+.sb-spell kbd.empty {
+  visibility: hidden;
+}
+
+.sb-spell .sb-level {
+  width: 2.6em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #fde68a;
+}
+
+.sb-spell button {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.sb-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  cursor: pointer;
+}
+
+.sb-tools {
+  display: flex;
+  gap: 6px;
+}
+
+.sb-tools button {
+  flex: 1;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+.sb-tools button.active {
+  border-color: #fbbf24;
+  color: #fde68a;
+  box-shadow: 0 0 0 1px #fbbf24;
+}
+
+.sb-hint {
+  margin-top: 6px;
+  color: #fde68a;
+  font-size: 12px;
+}
+
 .standings {
   margin: 6px 0 0;
   padding-left: 22px;

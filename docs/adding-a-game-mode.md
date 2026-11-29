@@ -168,7 +168,10 @@ export const sandboxClient: ClientGameMode<SandboxSettings> = {
 
 The ability bar, aiming, the kill feed and HP are generic, so you get them for free. `attach`
 receives your `serializeForPlayer` state each snapshot through `onState`, for timers,
-scoreboards and so on (see `lava-arena/src/client/hud.ts`).
+scoreboards and so on (see `lava-arena/src/client/hud.ts`). The context also gives you the
+player's `abilities()` and `abilityKeys`, and a HUD can claim map clicks with
+`onPointerDown({ button, world })` (return true to consume it). The Sandbox uses that to
+place dummies (`sandbox/src/client/panel.ts`).
 
 ## 5. Register the mode
 

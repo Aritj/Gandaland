@@ -5,6 +5,7 @@ import type {
   PlayerInfo,
   TeamDef,
   Unit,
+  Vec2,
 } from '@gandaland/engine';
 import type { EffectRegistry } from '../render/effects.js';
 import type { RenderRegistry } from '../render/render-registry.js';
@@ -33,6 +34,11 @@ export interface ModeHud {
   onState?(state: unknown): void;
   onFrame?(dt: number): void;
   onModeMessage?(name: string, payload: unknown): void;
+  /**
+   * A mouse button went down on the game view (`world` is the map point under the cursor).
+   * Return true to consume it: the game then won't move, cast or cancel aiming.
+   */
+  onPointerDown?(e: { button: number; world: Vec2 }): boolean;
   destroy(): void;
 }
 

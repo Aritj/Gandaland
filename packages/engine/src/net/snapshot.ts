@@ -2,10 +2,14 @@ import { statsAt } from '../abilities/ability.js';
 import {
   Layer,
   createUnit,
+  isLink,
   type Entity,
+  type Link,
   type Obstacle,
   type Projectile,
+  type StatusEffect,
   type Unit,
+  type Zone,
 } from '../core/entity.js';
 import type { EntityId, PlayerId, TeamId } from '../core/ids.js';
 import type { EngineEvents, World } from '../core/world.js';
@@ -37,6 +41,44 @@ export interface UnitSnapshot {
   kbm: number;
   /** Frozen (can't walk or cast). */
   fz: boolean;
+  /** Active statuses (omitted when none), for rendering. */
+  st?: StatusSnapshot[];
+}
+
+export interface StatusSnapshot {
+  id: string;
+  tags: readonly string[];
+}
+
+/**
+ * Zones and links carry their timing as seconds `left` of a `dur` total. On clients their
+ * `createdAt` / `expiresAt` are relative to the latest snapshot: 0 is "now".
+ */
+export interface ZoneSnapshot {
+  kind: 'zone';
+  id: EntityId;
+  rk: string;
+  x: number;
+  y: number;
+  r: number;
+  team: TeamId | null;
+  owner: EntityId | null;
+  left: number;
+  dur: number;
+}
+
+export interface LinkSnapshot {
+  kind: 'link';
+  id: EntityId;
+  rk: string;
+  x: number;
+  y: number;
+  team: TeamId | null;
+  owner: EntityId | null;
+  a: EntityId;
+  b: EntityId;
+  left: number;
+  dur: number;
 }
 
 export interface ProjectileSnapshot {
@@ -74,7 +116,8 @@ export interface ObstacleSnapshot {
   bp: boolean;
 }
 
-export type EntitySnapshot = UnitSnapshot | ObstacleSnapshot | ProjectileSnapshot;
+export type EntitySnapshot =
+  UnitSnapshot | ObstacleSnapshot | ProjectileSnapshot | ZoneSnapshot | LinkSnapshot;
 
 export interface TerrainSnapshot {
   version: number;
@@ -92,9 +135,66 @@ export type GameEventSnapshot =
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
 
-export function snapshotEntity(e: Entity): EntitySnapshot {
+/**
+ * Every entity as a viewer on `viewer.teamId` may see it: enemies hidden by a status
+ * (invisibility) are left out, along with links attached to them, so their positions never
+ * reach that client. Without a viewer, everything is included.
+ */
+export function snapshotEntities(
+  world: World,
+  viewer?: { teamId: TeamId | null },
+): EntitySnapshot[] {
+  const hidden = new Set<EntityId>();
+  if (viewer) {
+    for (const u of world.units()) {
+      if (world.isHidden(u) && !world.teams.isAlly(viewer.teamId, u.teamId)) hidden.add(u.id);
+    }
+  }
+  const out: EntitySnapshot[] = [];
+  for (const e of world.entities.values()) {
+    if (hidden.has(e.id)) continue;
+    if (isLink(e) && (hidden.has(e.a) || hidden.has(e.b))) continue;
+    out.push(snapshotEntity(e, world.time));
+  }
+  return out;
+}
+
+/** One entity in wire format. `time` is the world time (for zone and link timers). */
+export function snapshotEntity(e: Entity, time = 0): EntitySnapshot {
+  if (e.kind === 'zone') {
+    return {
+      kind: 'zone',
+      id: e.id,
+      rk: e.renderKey,
+      x: r2(e.pos.x),
+      y: r2(e.pos.y),
+      r: e.radius,
+      team: e.teamId,
+      owner: e.ownerId,
+      left: r2(Math.max(0, e.expiresAt - time)),
+      dur: r2(e.expiresAt - e.createdAt),
+    };
+  }
+  if (e.kind === 'link') {
+    return {
+      kind: 'link',
+      id: e.id,
+      rk: e.renderKey,
+      x: r2(e.pos.x),
+      y: r2(e.pos.y),
+      team: e.teamId,
+      owner: e.ownerId,
+      a: e.a,
+      b: e.b,
+      left: r2(Math.max(0, e.expiresAt - time)),
+      dur: r2(e.expiresAt - e.createdAt),
+    };
+  }
   if (e.kind === 'unit') {
     return {
+      ...(e.statuses.length > 0
+        ? { st: e.statuses.map((s) => ({ id: s.id, tags: [...s.tags] })) }
+        : {}),
       kind: 'unit',
       id: e.id,
       rk: e.renderKey,
@@ -159,6 +259,20 @@ export function applyUnitSnapshot(unit: Unit, s: UnitSnapshot): void {
   unit.mass = s.mass;
   unit.knockbackMul = s.kbm;
   unit.frozen = s.fz;
+  unit.statuses = (s.st ?? []).map(statusFromSnapshot);
+}
+
+/** Client-side stand-in for a status: id and tags only (behavior stays on the server). */
+function statusFromSnapshot(s: StatusSnapshot): StatusEffect {
+  return {
+    id: s.id,
+    tags: s.tags,
+    sourceId: null,
+    appliedAt: 0,
+    expiresAt: Infinity,
+    breaksOnCast: false,
+    hooks: {},
+  };
 }
 
 /** A unit's ability slots with cooldowns, for its owner's ability bar. */
@@ -177,6 +291,57 @@ export function snapshotAbilities(world: World, unit: Unit): (AbilitySlotSnapsho
 
 /** Build (or update in place, if `existing` matches) an entity from its snapshot. */
 export function entityFromSnapshot(s: EntitySnapshot, existing?: Entity): Entity {
+  if (s.kind === 'zone') {
+    const zone: Zone =
+      existing?.kind === 'zone' && existing.id === s.id
+        ? existing
+        : {
+            id: s.id,
+            kind: 'zone',
+            renderKey: s.rk,
+            pos: { x: s.x, y: s.y },
+            radius: s.r,
+            teamId: s.team,
+            layers: Layer.None,
+            collidesWith: Layer.None,
+            ownerId: s.owner,
+            abilityId: null,
+            createdAt: 0,
+            expiresAt: 0,
+            hooks: {},
+          };
+    zone.pos = { x: s.x, y: s.y };
+    zone.radius = s.r;
+    zone.createdAt = -(s.dur - s.left);
+    zone.expiresAt = s.left;
+    return zone;
+  }
+  if (s.kind === 'link') {
+    const link: Link =
+      existing?.kind === 'link' && existing.id === s.id
+        ? existing
+        : {
+            id: s.id,
+            kind: 'link',
+            renderKey: s.rk,
+            pos: { x: s.x, y: s.y },
+            radius: 0,
+            teamId: s.team,
+            layers: Layer.None,
+            collidesWith: Layer.None,
+            ownerId: s.owner,
+            abilityId: null,
+            a: s.a,
+            b: s.b,
+            createdAt: 0,
+            expiresAt: 0,
+            hooks: {},
+          };
+    link.pos = { x: s.x, y: s.y };
+    link.createdAt = -(s.dur - s.left);
+    link.expiresAt = s.left;
+    return link;
+  }
   if (s.kind === 'unit') {
     const unit =
       existing?.kind === 'unit' && existing.id === s.id

@@ -7,9 +7,10 @@ password-protected lobby, pick a game mode and its settings (FFA or teams), and 
 The first mode is **Lava Arena**: wizards on a shrinking platform surrounded by lava. Knock your
 enemies into the lava and be the last one standing.
 
-> **Status: milestone 5 of 8.** Lava Arena is playable: lobbies, rounds with a shrinking
-> platform, scoring, and gold after every round to spend in a shop between rounds (buy
-> Shockwave, upgrade everything). Next: more shop spells. See [Roadmap](#roadmap).
+> **Status: milestone 6 of 8.** Lava Arena is playable: lobbies, rounds with a shrinking
+> platform, scoring, and gold after every round to spend in a shop of ten spells between
+> rounds. The Sandbox is a spell test bench. Next: polish (effects, HUD, spectating,
+> reconnects, bots, Docker). See [Roadmap](#roadmap).
 
 ## Quick start
 
@@ -26,18 +27,34 @@ Open http://localhost:5173, pick a name, create a lobby and share its invite lin
 (`/lobby/<code>`). To play against yourself, open a second browser profile or a private window:
 tabs share the remembered name.
 
-In a match: **right-click** to move, **Q / W / E** to aim a spell then **left-click** to cast
+In a match: **right-click** to move, **Q W E R D F** to aim a spell then **left-click** to cast
 (tick "quick cast" in the help panel to cast instantly at the cursor), **Esc** or right-click to
 cancel aiming, **S** to stop, hold **Tab** for the scoreboard, **F3** for network stats.
 
 Lava Arena scoring per round: 1 point per team you outlast, +1 for the last team standing, and
 +1 per kill. Knocking someone into the lava counts as your kill.
 
-Everyone starts with a short-range Fireball (Q), Blink (W) and Shout (E, a small blast that
-pushes away anyone right next to you). After each round you get gold (10 for everyone,
+Everyone starts with a short-range Fireball (Q), Blink (W) and Shockwave (E, a quick,
+short-range blast with heavy knockback). After each round you get gold (10 for everyone,
 +2 per opponent you outlasted, +3 for the last one standing, +4 per kill) and a 20-second shop
-to buy new spells or upgrade the ones you have. The shop ends early once everyone clicks Ready.
-Shop time and gold per round are lobby settings.
+to upgrade your spells or buy new ones into your free slots (R, D, F). The shop ends early
+once everyone clicks Ready. Shop time and gold per round are lobby settings.
+
+| Shop spell   | What it does                                                             |
+| ------------ | ------------------------------------------------------------------------ |
+| Homing Orb   | Slow orb that curves toward the nearest enemy it can see                 |
+| Boomerang    | Flies out and comes back, hitting enemies both ways                      |
+| Lightning    | Instant bolt that strikes the first enemy in a line                      |
+| Thrust       | Dash forward; ram an enemy to knock them back hard                       |
+| Swap         | Bolt that makes you trade places with whoever it hits                    |
+| Tether       | Hook that ties you to an enemy with an elastic rope pulling you together |
+| Meteor       | Lands on a spot after a short warning, hurling everyone under it outward |
+| Gravity Well | Vortex that drags enemies toward its center for a few seconds            |
+| Spell Shield | Briefly reflects enemy projectiles back, as yours                        |
+| Invisibility | Vanish from enemy view (their clients get no position) until you cast    |
+
+**Sandbox** is the test bench: an open meadow with no lava where a panel lets you add any spell,
+level it up or down, turn cooldowns off, and place or remove practice dummies.
 
 ## Running it for real (one process, one port)
 
@@ -99,7 +116,8 @@ open a pull request. See [docs/adding-a-map.md](docs/adding-a-map.md).
    chat); sandbox mode
 4. ✅ Lava Arena core: starting spells, knockback, death, rounds, shrinking platform, FFA
 5. ✅ Economy: gold after each round, a timed shop between rounds, buying and upgrading spells
-6. Shop spells, one file each
+6. ✅ Shop spells, one file each (status effects, zones, links, invisibility); sandbox test
+   bench
 7. Polish: effects, HUD, spectator, reconnect, bots, Docker, hosting guide
 8. Teams polish, once free-for-all feels right: in-game team chat, ally visuals, gold sharing
    (team lobbies, friendly fire and team scoring already work)

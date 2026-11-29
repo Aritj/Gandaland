@@ -247,6 +247,7 @@ export class OnlineGame {
 
   private onPointerDown(e: PointerEvent): void {
     this.mouseScreen = { x: e.offsetX, y: e.offsetY };
+    if (this.modeHud?.onPointerDown?.({ button: e.button, world: this.mouseWorld() })) return;
     if (e.button === 0 && this.aiming !== null) {
       this.castAt(this.aiming);
       this.aiming = null;

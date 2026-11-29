@@ -234,6 +234,18 @@ describe('AbilitySystem', () => {
     expect(w.abilities.upgrade(u, 0)).toBe(false); // zap has 2 levels
     expect(w.abilities.upgrade(u, 4)).toBe(false); // empty slot
   });
+
+  it('sets levels within range and revokes slots', () => {
+    const { w, u } = setup();
+    expect(w.abilities.setLevel(u, 0, 2)).toBe(true);
+    expect(w.abilities.setLevel(u, 0, 3)).toBe(false);
+    expect(w.abilities.setLevel(u, 0, 0)).toBe(false);
+    expect(u.abilities[0]?.level).toBe(2);
+    w.abilities.revoke(u, 0);
+    expect(u.abilities).toEqual([null, expect.objectContaining({ abilityId: 'aim' })]);
+    w.abilities.revoke(u, 1);
+    expect(u.abilities).toEqual([]); // trailing empty slots are trimmed
+  });
 });
 
 describe('shopOffer', () => {

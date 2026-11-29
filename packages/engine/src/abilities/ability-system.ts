@@ -41,10 +41,26 @@ export class AbilitySystem {
   /** Raise a slot's ability one level. False if the slot is empty or already at max level. */
   upgrade(unit: Unit, slot: number): boolean {
     const s = unit.abilities[slot];
+    return s ? this.setLevel(unit, slot, s.level + 1) : false;
+  }
+
+  /** Set a slot's level (1..max). False if the slot is empty or the level is out of range. */
+  setLevel(unit: Unit, slot: number, level: number): boolean {
+    const s = unit.abilities[slot];
     const def = s ? this.registry.get(s.abilityId) : undefined;
-    if (!s || !def || s.level >= def.levels.length) return false;
-    s.level++;
+    if (!s || !def || !Number.isInteger(level) || level < 1 || level > def.levels.length) {
+      return false;
+    }
+    s.level = level;
     return true;
+  }
+
+  /** Empty a slot. */
+  revoke(unit: Unit, slot: number): void {
+    if (slot < unit.abilities.length) unit.abilities[slot] = null;
+    while (unit.abilities.length > 0 && unit.abilities[unit.abilities.length - 1] === null) {
+      unit.abilities.pop();
+    }
   }
 
   /** Make every ability ready immediately (e.g. at round start). */
@@ -88,6 +104,7 @@ export class AbilitySystem {
     } else if (target.kind === 'unit') unit.facing = angleOf(sub(target.unit.pos, unit.pos));
 
     slot.readyAt = this.world.time + stats.cooldown;
+    this.world.breakStatusesOnCast(unit); // e.g. invisibility, before the spell reveals anything
     def.onCast(ctx, target, stats);
     this.world.events.emit('cast', { casterId: unit.id, abilityId: def.id });
     return null;
@@ -124,6 +141,7 @@ export class AbilitySystem {
         if (raw.kind !== 'unit') return null;
         const target = this.world.getUnit(raw.id);
         if (!target?.alive) return null;
+        if (this.world.isHidden(target) && this.world.isEnemy(unit, target)) return null;
         if (range !== undefined && distance(target.pos, unit.pos) > range + target.radius)
           return null;
         return { kind: 'unit', unit: target };

@@ -4,10 +4,11 @@ import type { EntityView, RenderContext, RenderRegistry } from './render-registr
 
 /**
  * Keeps one EntityView per entity in sync with the simulation, drawing each entity at a
- * position interpolated between the previous and current tick.
+ * position interpolated between the previous and current tick. Views can set `root.zIndex`
+ * to draw below others (zones under units, for example).
  */
 export class EntityLayer {
-  readonly root = new Container();
+  readonly root = new Container({ sortableChildren: true });
   private readonly views = new Map<EntityId, EntityView>();
 
   constructor(private readonly registry: RenderRegistry) {}
@@ -18,8 +19,11 @@ export class EntityLayer {
     alpha: number,
     ctx: RenderContext,
   ): void {
+    const list = [...entities];
+    const byId = new Map(list.map((e) => [e.id, e]));
+    ctx = { ...ctx, entity: (id) => byId.get(id) };
     const seen = new Set<EntityId>();
-    for (const entity of entities) {
+    for (const entity of list) {
       seen.add(entity.id);
       let view = this.views.get(entity.id);
       if (!view) {
