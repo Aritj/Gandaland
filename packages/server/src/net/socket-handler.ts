@@ -5,14 +5,17 @@ import {
   NET_LIMITS,
   PROTOCOL_VERSION,
   parseClientMessage,
+  type ClientMessage,
   type ErrorCode,
-  type PlayerId,
   type ServerMessage,
 } from '@gandaland/engine';
 import type { Env } from '../env.js';
-import type { MatchRunner, PlayerConnection } from '../match/match-runner.js';
+import { LobbyError } from '../lobby/lobby.js';
+import type { LobbyManager } from '../lobby/lobby-manager.js';
+import type { PlayerConnection } from '../match/match-runner.js';
 import { TokenBucket } from '../security/rate-limit.js';
 import { safeEqual, sanitizeName } from '../security/sanitize.js';
+import { PlayerSession } from '../session.js';
 
 const HELLO_TIMEOUT_MS = 5000;
 /** Close connections that keep sending garbage or keep exceeding the rate limit. */
@@ -29,7 +32,7 @@ export const CloseCode = {
 
 export interface SocketContext {
   env: Env;
-  runner: MatchRunner;
+  lobbies: LobbyManager;
   log: FastifyBaseLogger;
 }
 
@@ -47,10 +50,10 @@ class WsConnection implements PlayerConnection {
 }
 
 export function handleSocket(socket: WebSocket, ctx: SocketContext): void {
-  const { env, runner, log } = ctx;
+  const { env, lobbies, log } = ctx;
   const conn = new WsConnection(socket);
   const limiter = new TokenBucket(env.MSG_RATE, env.MSG_BURST);
-  let playerId: PlayerId | null = null;
+  let session: PlayerSession | null = null;
   let violations = 0;
 
   const fail = (code: ErrorCode, message: string, closeCode?: number): void => {
@@ -58,65 +61,131 @@ export function handleSocket(socket: WebSocket, ctx: SocketContext): void {
     if (closeCode !== undefined) socket.close(closeCode, code);
   };
   const violation = (): void => {
-    if (++violations > MAX_VIOLATIONS)
+    if (++violations > MAX_VIOLATIONS) {
       fail('rate_limited', 'Too many bad messages', CloseCode.Abuse);
+    }
+  };
+  /** Run a handler; lobby errors become error messages, anything else is logged. */
+  const guarded = (fn: () => void | Promise<void>): void => {
+    const onError = (err: unknown): void => {
+      if (err instanceof LobbyError) fail(err.code, err.message);
+      else {
+        log.error({ err }, 'handler failed');
+        fail('invalid_message', 'Something went wrong');
+      }
+    };
+    try {
+      const r = fn();
+      if (r instanceof Promise) r.catch(onError);
+    } catch (err) {
+      onError(err);
+    }
   };
 
   const helloTimer = setTimeout(() => {
-    if (!playerId) socket.close(CloseCode.HelloTimeout, 'hello timeout');
+    if (!session) socket.close(CloseCode.HelloTimeout, 'hello timeout');
   }, HELLO_TIMEOUT_MS);
 
+  const onHello = (msg: Extract<ClientMessage, { type: 'hello' }>): void => {
+    if (msg.protocol !== PROTOCOL_VERSION) {
+      return fail(
+        'protocol_mismatch',
+        `Server speaks protocol ${PROTOCOL_VERSION}; reload the page`,
+        CloseCode.ProtocolError,
+      );
+    }
+    if (env.ACCESS_PASSWORD && !safeEqual(msg.accessPassword ?? '', env.ACCESS_PASSWORD)) {
+      return fail('access_denied', 'Wrong server password', CloseCode.AccessDenied);
+    }
+    if (lobbies.sessionCount >= env.MAX_PLAYERS) {
+      return fail('server_full', 'Server is full', CloseCode.ServerFull);
+    }
+    clearTimeout(helloTimer);
+    session = new PlayerSession(
+      randomUUID(),
+      sanitizeName(msg.name, NET_LIMITS.maxNameLength),
+      conn,
+    );
+    session.send({ type: 'welcome', playerId: session.id, protocol: PROTOCOL_VERSION });
+    lobbies.connect(session);
+    log.info({ playerId: session.id, name: session.name }, 'player connected');
+  };
+
+  const onMessage = (s: PlayerSession, msg: ClientMessage): void => {
+    const lobby = s.lobby;
+    const inLobby = (): NonNullable<typeof lobby> => {
+      if (!lobby) throw new LobbyError('not_in_lobby', 'You are not in a lobby');
+      return lobby;
+    };
+    switch (msg.type) {
+      case 'hello':
+        return fail('invalid_message', 'Already said hello');
+      case 'ping':
+        return s.send({ type: 'pong', t: msg.t });
+      case 'input':
+        return lobby?.matchRunner?.receiveInput(s.id, msg);
+      case 'modeMessage':
+        return lobby?.matchRunner?.receiveModeMessage(s.id, msg.modeId, msg.name, msg.payload);
+      case 'lobby.list':
+        return lobbies.sendList(s);
+      case 'lobby.create':
+      case 'lobby.join':
+        if (!s.joinLimiter.take()) return fail('rate_limited', 'Slow down a little');
+        return guarded(() =>
+          msg.type === 'lobby.create'
+            ? lobbies.create(s, msg)
+            : lobbies.join(s, msg.lobbyId, msg.password),
+        );
+      case 'lobby.leave':
+        return guarded(() => lobbies.leave(s));
+      case 'lobby.updateSettings':
+        return guarded(() => inLobby().updateSettings(s.id, msg.modeId, msg.settings));
+      case 'lobby.setTeam':
+        return guarded(() => inLobby().setTeam(s.id, msg.teamId));
+      case 'lobby.movePlayer':
+        return guarded(() => inLobby().movePlayer(s.id, msg.playerId, msg.teamId));
+      case 'lobby.arrangeTeams':
+        return guarded(() => inLobby().arrangeTeams(s.id, msg.how));
+      case 'lobby.setReady':
+        return guarded(() => inLobby().setReady(s.id, msg.ready));
+      case 'lobby.setColor':
+        return guarded(() => inLobby().setColor(s.id, msg.color));
+      case 'lobby.kick':
+        return guarded(() => inLobby().kick(s.id, msg.playerId));
+      case 'lobby.transferHost':
+        return guarded(() => inLobby().transferHost(s.id, msg.playerId));
+      case 'lobby.start':
+        return guarded(() => inLobby().start(s.id));
+      case 'lobby.endMatch':
+        return guarded(() => inLobby().endMatch(s.id));
+      case 'chat.send':
+        if (!s.chatLimiter.take()) return fail('rate_limited', 'You are sending messages too fast');
+        return guarded(() => inLobby().chat(s.id, msg.channel, msg.text));
+    }
+  };
+
   socket.on('message', (data, isBinary) => {
-    if (isBinary)
+    if (isBinary) {
       return fail('invalid_message', 'Binary frames not supported', CloseCode.ProtocolError);
+    }
     if (!limiter.take()) return violation();
     const msg = parseClientMessage(data.toString());
     if (!msg) {
       violation();
       return fail('invalid_message', 'Invalid message');
     }
-
-    if (!playerId) {
+    if (!session) {
       if (msg.type !== 'hello') return fail('not_ready', 'Send hello first');
-      if (msg.protocol !== PROTOCOL_VERSION) {
-        return fail(
-          'protocol_mismatch',
-          `Server speaks protocol ${PROTOCOL_VERSION}; reload the page`,
-          CloseCode.ProtocolError,
-        );
-      }
-      if (env.ACCESS_PASSWORD && !safeEqual(msg.accessPassword ?? '', env.ACCESS_PASSWORD)) {
-        return fail('access_denied', 'Wrong server password', CloseCode.AccessDenied);
-      }
-      if (runner.playerCount >= env.MAX_PLAYERS) {
-        return fail('server_full', 'Server is full', CloseCode.ServerFull);
-      }
-      clearTimeout(helloTimer);
-      playerId = randomUUID();
-      const name = sanitizeName(msg.name, NET_LIMITS.maxNameLength);
-      conn.send({ type: 'welcome', playerId, protocol: PROTOCOL_VERSION });
-      runner.join(playerId, name, conn);
-      log.info({ playerId, name }, 'player joined');
-      return;
+      return onHello(msg);
     }
-
-    switch (msg.type) {
-      case 'hello':
-        return fail('invalid_message', 'Already said hello');
-      case 'ping':
-        return conn.send({ type: 'pong', t: msg.t });
-      case 'input':
-        return runner.receiveInput(playerId, msg);
-      case 'modeMessage':
-        return runner.receiveModeMessage(playerId, msg.modeId, msg.name, msg.payload);
-    }
+    onMessage(session, msg);
   });
 
   socket.on('close', () => {
     clearTimeout(helloTimer);
-    if (playerId) {
-      runner.leave(playerId);
-      log.info({ playerId }, 'player left');
+    if (session) {
+      lobbies.disconnect(session);
+      log.info({ playerId: session.id }, 'player disconnected');
     }
   });
 

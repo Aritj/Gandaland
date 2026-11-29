@@ -14,6 +14,8 @@
     "@fastify/websocket": "^11.3.7",
     "@gandaland/engine": "workspace:*",
     "@gandaland/mode-lava-arena": "workspace:*",
+    "@gandaland/mode-sandbox": "workspace:*",
+    "bcryptjs": "^3.0.3",
     "fastify": "^5.12.8",
     "zod": "^4.6.7"
   },

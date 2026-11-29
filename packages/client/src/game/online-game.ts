@@ -30,6 +30,8 @@ import {
   TerrainRenderer,
   obstacleRenderer,
   unitRenderer,
+  type ClientGameMode,
+  type ControlHint,
   type RenderContext,
 } from '@gandaland/client-kit';
 import type { ServerConnection } from '../net/connection.js';
@@ -37,9 +39,22 @@ import type { ServerConnection } from '../net/connection.js';
 const NO_PREVIOUS = new Map<EntityId, Vec2>();
 const KILL_FEED_SECONDS = 6;
 
+const GENERIC_HINTS: ControlHint[] = [
+  { keys: ['Right-click'], text: 'move' },
+  { keys: ['S'], text: 'stop' },
+  { keys: ['K'], text: 'shove (debug)' },
+  { keys: ['F3'], text: 'network stats' },
+];
+
+export interface OnlineGameOptions {
+  isHost(): boolean;
+  onEndMatch(): void;
+  onLeave(): void;
+}
+
 /**
- * The in-match view: sends one input per tick, predicts the local wizard, interpolates
- * everything else from server snapshots, and renders it.
+ * The in-match view for any mode: sends one input per tick, predicts the local unit,
+ * interpolates everything else from server snapshots, and renders with the mode's renderers.
  */
 export class OnlineGame {
   private readonly tickRate: number;
@@ -73,6 +88,7 @@ export class OnlineGame {
   private readonly hpLabel: HTMLDivElement;
   private readonly centerText: HTMLDivElement;
   private readonly killFeed: HTMLDivElement;
+  private readonly endButton: HTMLButtonElement;
   private readonly debug: DebugOverlay;
   private readonly cleanups: (() => void)[] = [];
   private readonly onTick = (ticker: Ticker): void => this.frame(ticker.deltaMS / 1000);
@@ -83,6 +99,8 @@ export class OnlineGame {
     private readonly conn: ServerConnection,
     start: ServerMessageOf<'match.start'>,
     private readonly playerId: PlayerId,
+    private readonly mode: ClientGameMode<unknown>,
+    private readonly opts: OnlineGameOptions,
   ) {
     const map = parseMap(start.map);
     this.tickRate = start.tickRate;
@@ -92,11 +110,11 @@ export class OnlineGame {
     this.teams = new Teams(start.teams);
     this.setPlayers(start.teams, start.players);
 
-    // --- rendering
+    // --- rendering: generic defaults, then the mode's own render components
     const registry = new RenderRegistry('unit')
       .register('unit', unitRenderer)
-      .register('wizard', unitRenderer)
       .register('obstacle', obstacleRenderer);
+    mode.registerRenderers(registry);
     this.terrainView = new TerrainRenderer(
       this.predictor.world.terrain,
       map.size.width,
@@ -108,23 +126,38 @@ export class OnlineGame {
 
     // --- HUD
     this.hud = document.createElement('div');
+    this.hud.className = 'game-hud';
     this.hud.innerHTML = `
-      <div class="hud-help">
-        <b class="map-name"></b> <span class="map-author" style="opacity:.6"></span><br>
-        <kbd>Right-click</kbd> move &nbsp; <kbd>S</kbd> stop<br>
-        <kbd>K</kbd> debug shove &nbsp; <kbd>P</kbd>/<kbd>O</kbd> shrink/reset platform<br>
-        <kbd>F3</kbd> debug
-      </div>
+      <div class="hud-help"><b class="title"></b> <span class="sub"></span><div class="lines"></div></div>
+      <div class="hud-menu"><button class="end">End match</button><button class="leave">Leave</button></div>
       <div class="hud-killfeed"></div>
       <div class="hud-center"></div>
       <div class="hud-bottom"><div class="hud-hp"><div></div></div><div class="hud-hp-label"></div></div>`;
     host.appendChild(this.hud);
-    this.q('.map-name').textContent = map.name;
-    this.q('.map-author').textContent = `by ${map.author}`;
+    this.q('.title').textContent = `${mode.name}: ${map.name}`;
+    this.q('.sub').textContent = `by ${map.author}`;
+    const lines = this.q('.lines');
+    for (const hint of [...GENERIC_HINTS, ...(mode.controlHints ?? [])]) {
+      const row = document.createElement('div');
+      for (const key of hint.keys) {
+        const kbd = document.createElement('kbd');
+        kbd.textContent = key;
+        row.append(kbd, ' ');
+      }
+      row.append(hint.text);
+      lines.append(row);
+    }
     this.hpFill = this.q('.hud-hp > div');
     this.hpLabel = this.q('.hud-hp-label');
     this.centerText = this.q('.hud-center');
     this.killFeed = this.q('.hud-killfeed');
+    this.endButton = this.q<HTMLButtonElement>('.end');
+    this.endButton.addEventListener('click', () => {
+      if (window.confirm('End the match for everyone and return to the lobby?')) opts.onEndMatch();
+    });
+    this.q<HTMLButtonElement>('.leave').addEventListener('click', () => {
+      if (window.confirm('Leave the match and the lobby?')) opts.onLeave();
+    });
     this.debug = new DebugOverlay(this.hud);
 
     // --- network
@@ -132,6 +165,9 @@ export class OnlineGame {
       conn.on('snapshot', (s) => this.onSnapshot(s)),
       conn.on('match.players', (m) => this.setPlayers(m.teams, m.players)),
       conn.on('pong', (m) => (this.rtt = performance.now() - m.t)),
+      conn.on('modeMessage', (m) => {
+        if (m.modeId === mode.id) mode.onModeMessage?.(m.name, m.payload);
+      }),
     );
     const ping = setInterval(() => conn.send({ type: 'ping', t: performance.now() }), 2000);
     this.cleanups.push(() => clearInterval(ping));
@@ -146,6 +182,15 @@ export class OnlineGame {
       this.moveMarker = { pos: target, age: 0 };
     });
     this.listen(window, 'keydown', (e) => this.onKey(e));
+
+    // --- mode-specific UI and keys
+    const detach = mode.attach?.({
+      sendModeMessage: (name, payload) =>
+        conn.send({ type: 'modeMessage', modeId: mode.id, name, payload: payload ?? null }),
+      hud: this.hud,
+      isHost: opts.isHost(),
+    });
+    if (detach) this.cleanups.push(detach);
 
     app.ticker.add(this.onTick);
   }
@@ -162,7 +207,7 @@ export class OnlineGame {
   // ---- input --------------------------------------------------------------------------------
 
   private onKey(e: KeyboardEvent): void {
-    if (e.repeat) return;
+    if (e.repeat || e.target instanceof HTMLInputElement) return;
     switch (e.key.toLowerCase()) {
       case 's':
         this.commands.push({ type: 'stop' });
@@ -171,18 +216,7 @@ export class OnlineGame {
       case 'k':
         this.commands.push({ type: 'cast', slot: 0, target: { kind: 'self' } });
         break;
-      case 'p':
-        this.sendModeMessage('debug.shrink');
-        break;
-      case 'o':
-        this.sendModeMessage('debug.resetPlatform');
-        break;
     }
-  }
-
-  private sendModeMessage(name: string): void {
-    const modeId = 'lava-arena';
-    this.conn.send({ type: 'modeMessage', modeId, name, payload: null });
   }
 
   // ---- network ------------------------------------------------------------------------------
@@ -224,14 +258,15 @@ export class OnlineGame {
     if (ev.type !== 'death') return;
     const name = (id: EntityId | null): string => {
       const e = s.entities.find((x) => x.id === id);
-      if (!e || e.kind !== 'unit') return 'the lava';
+      if (!e || e.kind !== 'unit') return 'the environment';
       return e.player ? (this.players.get(e.player)?.name ?? 'Someone') : 'Dummy';
     };
     const victim = name(ev.unitId);
+    const lava = ev.cause.startsWith('hazard:');
     const text =
       ev.killerId !== null
-        ? `${name(ev.killerId)} sent ${victim} into the lava`
-        : `${victim} melted`;
+        ? `${name(ev.killerId)} ${lava ? 'sent' : 'took out'} ${victim}${lava ? ' into the lava' : ''}`
+        : `${victim} ${lava ? 'melted' : 'died'}`;
     const line = document.createElement('div');
     line.textContent = text; // textContent: player names are never parsed as HTML
     this.killFeed.prepend(line);
@@ -278,7 +313,7 @@ export class OnlineGame {
     this.updateHud(youEntity);
   }
 
-  /** Remote entities interpolated in the past; the local wizard predicted in the present. */
+  /** Remote entities interpolated in the past; the local unit predicted in the present. */
   private buildEntities(alpha: number): Entity[] {
     const sample = this.buffer.sample(this.clock.renderTick());
     const snaps = sample
@@ -336,10 +371,10 @@ export class OnlineGame {
     const frac = unit ? Math.max(0, unit.hp / unit.maxHp) : 0;
     this.hpFill.style.width = `${frac * 100}%`;
     this.hpLabel.textContent = unit ? `${Math.ceil(unit.hp)} / ${unit.maxHp}` : '';
+    this.endButton.hidden = !this.opts.isHost();
     if (unit && !unit.alive) {
       const secs = this.respawnIn !== null ? Math.ceil(this.respawnIn) : null;
-      this.centerText.innerHTML = '';
-      this.centerText.append('You were consumed by the lava');
+      this.centerText.textContent = 'You died';
       const small = document.createElement('small');
       small.textContent = secs !== null ? `Respawning in ${secs}…` : '';
       this.centerText.append(small);
@@ -358,6 +393,7 @@ export class OnlineGame {
     this.debug.set('pending inputs', String(this.predictor.pendingCount));
     this.debug.set('corrections', String(this.predictor.corrections));
     this.debug.set('players', String(this.players.size));
+    this.debug.set('player id', this.playerId.slice(0, 8));
     this.debug.set('knockback', kb);
     this.debug.render(performance.now());
   }

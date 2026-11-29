@@ -4,8 +4,8 @@ import {
   type EntitySnapshot,
   type GameEventSnapshot,
   type InputMessage,
-  type MapDefinition,
   type MatchController,
+  type MatchResult,
   type PlayerId,
   type ServerMessage,
 } from '@gandaland/engine';
@@ -19,14 +19,15 @@ export interface PlayerConnection {
 
 export interface MatchRunnerOptions {
   matchId: string;
-  map: MapDefinition;
+  modeId: string;
   tickRate: number;
   snapshotEvery: number;
+  /** Called once when the controller reports a result. The runner has already stopped. */
+  onEnd?: (result: MatchResult) => void;
 }
 
 interface RunnerPlayer {
   id: PlayerId;
-  name: string;
   conn: PlayerConnection;
   inputs: InputMessage[];
   /** Highest seq received (inputs with seq <= this are duplicates). */
@@ -54,6 +55,8 @@ export class MatchRunner {
   private readonly players = new Map<PlayerId, RunnerPlayer>();
   private readonly events: GameEventSnapshot[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private running = false;
+  private ended = false;
 
   constructor(
     readonly controller: MatchController,
@@ -73,11 +76,10 @@ export class MatchRunner {
     return this.players.has(id);
   }
 
-  join(id: PlayerId, name: string, conn: PlayerConnection): void {
-    this.controller.onPlayerJoin({ id, name });
+  /** Attach a player's connection. The player must be in the controller's roster already. */
+  join(id: PlayerId, conn: PlayerConnection): void {
     this.players.set(id, {
       id,
-      name,
       conn,
       inputs: [],
       lastReceived: -1,
@@ -90,8 +92,8 @@ export class MatchRunner {
     conn.send({
       type: 'match.start',
       matchId: this.opts.matchId,
-      modeId: this.controller.modeId,
-      map: this.opts.map,
+      modeId: this.opts.modeId,
+      map: world.map,
       worldConfig,
       tickRate: this.opts.tickRate,
       snapshotEvery: this.opts.snapshotEvery,
@@ -116,37 +118,47 @@ export class MatchRunner {
   }
 
   receiveModeMessage(id: PlayerId, modeId: string, name: string, payload: unknown): void {
-    if (!this.players.has(id) || modeId !== this.controller.modeId) return;
+    if (!this.players.has(id) || modeId !== this.opts.modeId) return;
     this.controller.onModeMessage(id, name, payload);
   }
 
   start(): void {
-    if (this.timer) return;
+    if (this.running || this.ended) return;
+    this.running = true;
     let last = performance.now();
     let acc = 0;
     const loop = (): void => {
       const now = performance.now();
       acc += Math.min(now - last, 250); // after a stall, don't try to catch up forever
       last = now;
-      while (acc >= this.tickMs) {
+      while (acc >= this.tickMs && this.running) {
         this.step();
         acc -= this.tickMs;
       }
-      this.timer = setTimeout(loop, Math.max(1, this.tickMs - acc));
+      if (this.running) this.timer = setTimeout(loop, Math.max(1, this.tickMs - acc));
     };
     loop();
   }
 
   stop(): void {
+    this.running = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
 
   /** One simulation tick. Public so tests can drive the runner deterministically. */
   step(): void {
+    if (this.ended) return;
     const { world } = this.controller;
     for (const p of this.players.values()) this.consumeInputs(p);
     this.controller.tick(1 / this.opts.tickRate);
+    const result = this.controller.result();
+    if (result) {
+      this.ended = true;
+      this.stop();
+      this.opts.onEnd?.(result);
+      return;
+    }
     if (world.tick % this.opts.snapshotEvery === 0) this.sendSnapshots();
   }
 

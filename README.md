@@ -7,9 +7,10 @@ password-protected lobby, pick a game mode and its settings (FFA or teams), and 
 The first mode is **Lava Arena**: wizards on a shrinking platform surrounded by lava. Knock your
 enemies into the lava and be the last one standing.
 
-> **Status: milestone 2 of 8.** Server-authoritative multiplayer works: everyone who connects
-> joins one shared Lava Arena playground with client-side prediction and interpolation.
-> Lobbies, spells, rounds and the shop come next. See [Roadmap](#roadmap).
+> **Status: milestone 3 of 8.** Lobbies work: create a (password-protected) lobby, pick a game
+> mode and its settings, sort players into teams, chat, ready up and play. Two modes so far: the
+> Lava Arena playground and a Sandbox. Spells, rounds and the shop come next. See
+> [Roadmap](#roadmap).
 
 ## Quick start
 
@@ -20,11 +21,14 @@ pnpm install
 pnpm dev          # game server on :3000 + client with hot reload on http://localhost:5173
 ```
 
-Open http://localhost:5173 in two browser windows to play against yourself. Add `?name=Ari` to set
-your display name.
+On Windows with PowerShell's default script policy, use `pnpm.cmd` instead of `pnpm`.
 
-Controls in the milestone-2 playground: **right-click** to move, **S** to stop, **K** debug shove
-(push nearby wizards), **P** / **O** debug shrink / reset the platform, **F3** network debug overlay.
+Open http://localhost:5173, pick a name, create a lobby and share its invite link
+(`/lobby/<code>`). To play against yourself, open a second browser profile or a private window:
+tabs share the remembered name.
+
+In a match: **right-click** to move, **S** to stop, **K** debug shove (push nearby units),
+**F3** network stats. Lava Arena also has **P** / **O** to shrink / reset the platform (debug).
 
 ## Running it for real (one process, one port)
 
@@ -58,10 +62,16 @@ packages/
   client/              the browser app (Vite + PixiJS)
   server/              Fastify + WebSocket server: runs matches, serves the built client
   modes/lava-arena/    the Lava Arena mode: config, maps (JSON), rules
+  modes/sandbox/       a minimal second mode: open meadow, practice dummies
 docs/                  architecture notes, guides, map JSON schema
 ```
 
 More detail: [docs/architecture.md](docs/architecture.md).
+
+## Adding a game mode
+
+Modes are self-contained packages. One settings declaration generates the lobby form and the
+server validation. See [docs/adding-a-game-mode.md](docs/adding-a-game-mode.md).
 
 ## Custom maps
 
@@ -72,8 +82,8 @@ open a pull request. See [docs/adding-a-map.md](docs/adding-a-map.md).
 
 1. ✅ Monorepo skeleton; engine with units, movement, lava hazard; local single-player render
 2. ✅ Server-authoritative multiplayer (inputs → snapshots, interpolation, prediction)
-3. Mode registry + lobby system (password, mode selection, generated settings form, teams, chat);
-   sandbox mode
+3. ✅ Mode registry + lobby system (password, mode selection, generated settings form, teams,
+   chat); sandbox mode
 4. Lava Arena core: starting spells, knockback, death, rounds, shrinking platform, FFA
 5. Teams: assignment, friendly fire options, team win conditions and scoring
 6. Economy: gold, shop, upgrades, match end

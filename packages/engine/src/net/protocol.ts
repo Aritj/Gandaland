@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { EntityId, PlayerId, TeamId } from '../core/ids.js';
 import type { WorldConfig } from '../core/world.js';
 import type { MapInput } from '../map/map-schema.js';
+import type { MatchResult } from '../mode/game-mode.js';
 import type { TeamDef } from '../teams/teams.js';
 import type { EntitySnapshot, GameEventSnapshot, TerrainSnapshot } from './snapshot.js';
 
@@ -9,12 +10,15 @@ import type { EntitySnapshot, GameEventSnapshot, TerrainSnapshot } from './snaps
  * The one core protocol. Mode-specific messages travel inside the `modeMessage` envelope, so
  * modes never need to change this file. Bump PROTOCOL_VERSION on breaking changes.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export const NET_LIMITS = {
   maxMessageBytes: 4096,
   maxNameLength: 20,
   maxModeMessageName: 64,
+  maxLobbyNameLength: 32,
+  maxLobbyPasswordLength: 64,
+  maxChatLength: 200,
 } as const;
 
 // ---- client → server (validated with Zod on the server) ----------------------------------
@@ -73,6 +77,45 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     name: z.string().max(NET_LIMITS.maxModeMessageName),
     payload: z.unknown(),
   }),
+
+  // -- lobbies (most are host-only; the server checks) --
+  z.object({ type: z.literal('lobby.list') }),
+  z.object({
+    type: z.literal('lobby.create'),
+    name: z.string().max(100),
+    password: z.string().max(NET_LIMITS.maxLobbyPasswordLength).optional(),
+    modeId: z.string().max(64),
+    settings: z.unknown(),
+  }),
+  z.object({
+    type: z.literal('lobby.join'),
+    lobbyId: z.string().max(32),
+    password: z.string().max(NET_LIMITS.maxLobbyPasswordLength).optional(),
+  }),
+  z.object({ type: z.literal('lobby.leave') }),
+  z.object({
+    type: z.literal('lobby.updateSettings'),
+    modeId: z.string().max(64),
+    settings: z.unknown(),
+  }),
+  z.object({ type: z.literal('lobby.setTeam'), teamId: z.string().max(32).nullable() }),
+  z.object({
+    type: z.literal('lobby.movePlayer'),
+    playerId: z.string().max(64),
+    teamId: z.string().max(32).nullable(),
+  }),
+  z.object({ type: z.literal('lobby.arrangeTeams'), how: z.enum(['shuffle', 'balance']) }),
+  z.object({ type: z.literal('lobby.setReady'), ready: z.boolean() }),
+  z.object({ type: z.literal('lobby.setColor'), color: z.number().int().min(0).max(0xffffff) }),
+  z.object({ type: z.literal('lobby.kick'), playerId: z.string().max(64) }),
+  z.object({ type: z.literal('lobby.transferHost'), playerId: z.string().max(64) }),
+  z.object({ type: z.literal('lobby.start') }),
+  z.object({ type: z.literal('lobby.endMatch') }),
+  z.object({
+    type: z.literal('chat.send'),
+    channel: z.enum(['all', 'team']),
+    text: z.string().max(500),
+  }),
 ]);
 export type ClientMessage = z.output<typeof clientMessageSchema>;
 export type InputMessage = Extract<ClientMessage, { type: 'input' }>;
@@ -106,7 +149,76 @@ export type ErrorCode =
   | 'access_denied'
   | 'server_full'
   | 'rate_limited'
-  | 'not_ready';
+  | 'not_ready'
+  | 'lobby_not_found'
+  | 'password_required'
+  | 'wrong_password'
+  | 'lobby_full'
+  | 'too_many_lobbies'
+  | 'already_in_lobby'
+  | 'not_in_lobby'
+  | 'not_host'
+  | 'in_match'
+  | 'unknown_mode'
+  | 'invalid_settings'
+  | 'invalid_team'
+  | 'invalid_color'
+  | 'cannot_start';
+
+export interface LobbySummary {
+  id: string;
+  name: string;
+  modeId: string;
+  modeName: string;
+  /** e.g. "FFA" or "2v2" */
+  format: string;
+  players: number;
+  maxPlayers: number;
+  locked: boolean;
+  inMatch: boolean;
+}
+
+export interface LobbyMemberInfo {
+  id: PlayerId;
+  name: string;
+  color: number;
+  /** Assigned team slot (team format), null in FFA or if unassigned. */
+  teamId: TeamId | null;
+  ready: boolean;
+}
+
+export interface LobbyTeamInfo extends TeamDef {
+  size: number;
+}
+
+export interface LobbyInfo {
+  id: string;
+  name: string;
+  hasPassword: boolean;
+  hostId: PlayerId;
+  modeId: string;
+  settings: unknown;
+  format: 'ffa' | 'teams';
+  teams: LobbyTeamInfo[];
+  allowTeamPick: boolean;
+  minPlayers: number;
+  maxPlayers: number;
+  members: LobbyMemberInfo[];
+  inMatch: boolean;
+  /** Why the host can't start yet (null = ready to start). */
+  startProblem: string | null;
+}
+
+export type ChatChannel = 'all' | 'team' | 'system';
+
+export interface ChatMessage {
+  channel: ChatChannel;
+  fromId: PlayerId | null;
+  fromName: string;
+  text: string;
+  /** Server time, ms since epoch. */
+  ts: number;
+}
 
 export interface SnapshotMessage {
   type: 'snapshot';
@@ -142,6 +254,11 @@ export type ServerMessage =
     }
   | { type: 'match.players'; teams: TeamDef[]; players: PlayerInfo[] }
   | SnapshotMessage
-  | { type: 'modeMessage'; modeId: string; name: string; payload: unknown };
+  | { type: 'match.end'; result: MatchResult }
+  | { type: 'modeMessage'; modeId: string; name: string; payload: unknown }
+  | { type: 'lobby.list'; lobbies: LobbySummary[] }
+  | { type: 'lobby.state'; lobby: LobbyInfo }
+  | { type: 'lobby.left'; reason: 'left' | 'kicked' }
+  | ({ type: 'chat.message' } & ChatMessage);
 
 export type ServerMessageOf<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>;

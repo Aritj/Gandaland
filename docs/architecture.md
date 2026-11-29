@@ -77,3 +77,27 @@ client's `OnlineGame`.
 - **Physics config** travels in `match.start`, so prediction always matches the server's
   mode-specific settings. The map JSON travels too, so clients can play maps they don't have
   bundled.
+
+## Game modes and lobbies
+
+- **Mode definition** (`engine/src/mode/game-mode.ts`): `GameModeDefinition<S>` (id, name,
+  player limits, settings, `teamConfig(settings)`, `formatLabel(settings)`) is shared by both
+  sides. `ServerGameMode` adds `createMatch(ctx, settings)`, and `ClientGameMode` (in
+  `client-kit`) adds renderers, control hints and HUD/keys. Each mode package exports `.`,
+  `./server` and `./client`; the registries live in `server/src/modes.ts` and
+  `client/src/modes.ts`.
+- **Settings** (`engine/src/mode/settings.ts`): `defineSettings({ field: field.int(...) })` gives
+  the Zod schema (server validation with defaults), the settings type, and the field metadata
+  the lobby UI renders its form from, including `visibleIf` and cross-field `validate`.
+- **Lobbies** (`server/src/lobby/`): `LobbyManager` handles create and join (bcrypt-hashed
+  passwords, never sent to clients), max lobbies, and pushing the lobby list to players on the
+  landing page. `Lobby` handles members, host rules (settings, kick, move, shuffle/balance,
+  transfer, start, end), team capacity, ready-up, palette colors, chat (all/team, sanitized,
+  history) and the match lifecycle. Pure team helpers live in `teams.ts`.
+- **Match lifecycle**: on start, the lobby builds a `MatchContext` (players with teams and
+  colors; in FFA every player gets a `p:<id>` team), calls `mode.createMatch`, and runs it in a
+  `MatchRunner`. When the controller reports `result()` (or the host ends it), everyone gets
+  `match.end` and returns to the lobby with the same teams.
+- **Client** (`client/src/`): `GameClient` owns the connection and app state as Preact signals.
+  The UI (`ui/`) renders from those signals, and `OnlineGame` is the Pixi in-match view for any
+  mode.

@@ -16,3 +16,5 @@ export * from './net/snapshot.js';
 export * from './net/interpolation.js';
 export * from './net/prediction.js';
 export * from './mode/match.js';
+export * from './mode/settings.js';
+export * from './mode/game-mode.js';

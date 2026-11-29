@@ -14,12 +14,12 @@ const envSchema = z.object({
   SNAPSHOT_EVERY: z.coerce.number().int().min(1).max(6).default(1),
   /** Optional server-wide password required to connect at all. */
   ACCESS_PASSWORD: optionalString,
-  MAX_PLAYERS: z.coerce.number().int().min(1).max(64).default(12),
+  /** Connected players allowed at once, across all lobbies. */
+  MAX_PLAYERS: z.coerce.number().int().min(1).max(1000).default(64),
+  MAX_LOBBIES: z.coerce.number().int().min(1).max(500).default(20),
   /** Client messages per second allowed per connection (token bucket) and burst size. */
   MSG_RATE: z.coerce.number().min(1).default(60),
   MSG_BURST: z.coerce.number().min(1).default(120),
-  /** Map for the milestone-2 dev room. */
-  DEV_MAP: z.string().default('classic'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 

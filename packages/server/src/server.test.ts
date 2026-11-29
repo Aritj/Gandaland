@@ -1,31 +1,23 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import {
+  FRIENDLY_FIRE,
   LocalPredictor,
   PROTOCOL_VERSION,
   parseMap,
   type Command,
+  type MatchContext,
   type ServerMessage,
   type ServerMessageOf,
   type UnitSnapshot,
 } from '@gandaland/engine';
-import { LavaPlayground, getLavaMap } from '@gandaland/mode-lava-arena';
+import { sandboxServer } from '@gandaland/mode-sandbox/server';
 import { buildApp, type App } from './app.js';
 import { loadEnv } from './env.js';
-import { MatchRunner, type PlayerConnection } from './match/match-runner.js';
+import { MatchRunner } from './match/match-runner.js';
 import { TokenBucket } from './security/rate-limit.js';
 import { safeEqual, sanitizeName } from './security/sanitize.js';
-
-class FakeConnection implements PlayerConnection {
-  bufferedAmount = 0;
-  readonly messages: ServerMessage[] = [];
-  send(msg: ServerMessage): void {
-    this.messages.push(structuredClone(msg));
-  }
-  last<T extends ServerMessage['type']>(type: T): ServerMessageOf<T> | undefined {
-    return this.messages.filter((m): m is ServerMessageOf<T> => m.type === type).at(-1);
-  }
-}
+import { FakeConnection } from './test-utils.js';
 
 describe('sanitize', () => {
   it('cleans names', () => {
@@ -59,23 +51,34 @@ describe('TokenBucket', () => {
 });
 
 describe('MatchRunner', () => {
-  function setup() {
-    const map = getLavaMap('classic');
-    const runner = new MatchRunner(new LavaPlayground(map, undefined, 0), {
+  const ctx: MatchContext = {
+    teams: [{ id: 'p:a', name: 'Alice', color: 0xff0000 }],
+    players: [{ id: 'a', name: 'Alice', teamId: 'p:a', color: 0xff0000 }],
+    friendlyFire: FRIENDLY_FIRE.full,
+    seed: 1,
+  };
+
+  function setup(onEnd?: () => void) {
+    const parsed = sandboxServer.settings.parse({ dummies: 0 });
+    if (!parsed.ok) throw new Error(parsed.error);
+    const controller = sandboxServer.createMatch(ctx, parsed.value);
+    const runner = new MatchRunner(controller, {
       matchId: 't',
-      map,
+      modeId: 'sandbox',
       tickRate: 30,
       snapshotEvery: 1,
+      ...(onEnd ? { onEnd } : {}),
     });
-    return { runner, map };
+    const a = new FakeConnection();
+    runner.join('a', a);
+    return { runner, a, controller };
   }
 
   it('sends match.start and snapshots with the controlled unit', () => {
-    const { runner } = setup();
-    const a = new FakeConnection();
-    runner.join('a', 'Alice', a);
+    const { runner, a } = setup();
     runner.step();
     const start = a.last('match.start');
+    expect(start?.modeId).toBe('sandbox');
     expect(start?.players).toEqual([expect.objectContaining({ id: 'a', name: 'Alice' })]);
     const snap = a.last('snapshot');
     expect(snap?.you).not.toBeNull();
@@ -86,10 +89,8 @@ describe('MatchRunner', () => {
   });
 
   it('applies one input per tick, acks it, and ignores duplicates', () => {
-    const { runner } = setup();
-    const a = new FakeConnection();
-    runner.join('a', 'Alice', a);
-    runner.receiveInput('a', { type: 'input', seq: 0, cmd: { type: 'move', x: 900, y: 800 } });
+    const { runner, a, controller } = setup();
+    runner.receiveInput('a', { type: 'input', seq: 0, cmd: { type: 'move', x: 900, y: 600 } });
     runner.receiveInput('a', { type: 'input', seq: 1 });
     runner.receiveInput('a', { type: 'input', seq: 1 }); // duplicate
     runner.step();
@@ -98,17 +99,13 @@ describe('MatchRunner', () => {
     expect(a.last('snapshot')?.ack).toBe(1);
     runner.step();
     expect(a.last('snapshot')?.ack).toBe(1);
-    const unit = runner.controller.controlledUnit('a');
-    expect(unit?.moveTarget).toEqual({ x: 900, y: 800 });
+    expect(controller.controlledUnit('a')?.moveTarget).toEqual({ x: 900, y: 600 });
   });
 
   it('keeps client prediction in sync end to end (no corrections)', () => {
-    const { runner, map } = setup();
-    const a = new FakeConnection();
-    runner.join('a', 'Alice', a);
+    const { runner, a } = setup();
     const start = a.last('match.start')!;
     const predictor = new LocalPredictor(parseMap(start.map), start.worldConfig, 1 / 30);
-
     const unitSnap = (): UnitSnapshot | null => {
       const s = a.last('snapshot');
       return (s?.entities.find((e) => e.id === s.you) as UnitSnapshot | undefined) ?? null;
@@ -116,11 +113,11 @@ describe('MatchRunner', () => {
     runner.step();
     predictor.reconcile(-1, unitSnap());
 
-    const center = map.regions[0]!.shape.type === 'circle' ? map.regions[0]!.shape.center : null;
+    // Walk around the meadow, including through the mud patch (slower terrain).
     const path: (Command | undefined)[] = [
-      { type: 'move', x: center!.x + 200, y: center!.y },
-      ...Array<undefined>(20).fill(undefined),
-      { type: 'move', x: center!.x - 150, y: center!.y + 100 },
+      { type: 'move', x: 800, y: 550 },
+      ...Array<undefined>(60).fill(undefined),
+      { type: 'move', x: 600, y: 700 },
       ...Array<undefined>(40).fill(undefined),
       { type: 'stop' },
       ...Array<undefined>(5).fill(undefined),
@@ -137,17 +134,13 @@ describe('MatchRunner', () => {
     expect(predictor.state!.pos.y).toBeCloseTo(server.y, 1);
   });
 
-  it('broadcasts player list changes and removes leavers', () => {
-    const { runner } = setup();
-    const a = new FakeConnection();
-    const b = new FakeConnection();
-    runner.join('a', 'Alice', a);
-    runner.join('b', 'Bob', b);
-    expect(a.last('match.players')?.players.map((p) => p.name)).toEqual(['Alice', 'Bob']);
-    runner.leave('b');
-    expect(a.last('match.players')?.players.map((p) => p.name)).toEqual(['Alice']);
+  it('ends when the controller reports a result', () => {
+    let ended = 0;
+    const { runner } = setup(() => ended++);
+    runner.leave('a'); // last player leaves → sandbox reports "abandoned"
     runner.step();
-    expect(a.last('snapshot')?.entities.filter((e) => e.kind === 'unit')).toHaveLength(1);
+    runner.step();
+    expect(ended).toBe(1);
   });
 });
 
@@ -159,10 +152,7 @@ describe('server over WebSocket', () => {
   });
 
   async function startServer(extraEnv: Record<string, string> = {}): Promise<string> {
-    app = await buildApp({
-      env: loadEnv({ LOG_LEVEL: 'silent', ...extraEnv }),
-      autoStart: false,
-    });
+    app = await buildApp({ env: loadEnv({ LOG_LEVEL: 'silent', ...extraEnv }), bcryptRounds: 4 });
     await app.fastify.listen({ port: 0, host: '127.0.0.1' });
     const addr = app.fastify.server.address();
     if (!addr || typeof addr === 'string') throw new Error('no address');
@@ -178,29 +168,54 @@ describe('server over WebSocket', () => {
       ws.once('error', reject);
     });
     const closed = new Promise<number>((resolve) => ws.once('close', (code) => resolve(code)));
-    const waitFor = async (type: ServerMessage['type']): Promise<ServerMessage> => {
-      for (let i = 0; i < 100; i++) {
-        const m = messages.find((x) => x.type === type);
+    const send = (msg: unknown): void => ws.send(JSON.stringify(msg));
+    const waitFor = async <T extends ServerMessage['type']>(
+      type: T,
+      pred: (m: ServerMessageOf<T>) => boolean = () => true,
+    ): Promise<ServerMessageOf<T>> => {
+      for (let i = 0; i < 200; i++) {
+        const m = messages.find(
+          (x): x is ServerMessageOf<T> => x.type === type && pred(x as ServerMessageOf<T>),
+        );
         if (m) return m;
         await new Promise((r) => setTimeout(r, 10));
       }
       throw new Error(`timed out waiting for ${type}`);
     };
-    return { ws, messages, opened, closed, waitFor };
+    return { ws, messages, opened, closed, send, waitFor };
   }
 
-  it('lets two players join the same match and see each other', async () => {
+  async function hello(c: ReturnType<typeof connect>, name: string) {
+    await c.opened;
+    c.send({ type: 'hello', protocol: PROTOCOL_VERSION, name });
+    return c.waitFor('welcome');
+  }
+
+  it('lets two players create, join and start a lobby match', async () => {
     const url = await startServer();
     const a = connect(url);
     const b = connect(url);
-    await Promise.all([a.opened, b.opened]);
-    a.ws.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, name: 'Alice' }));
-    b.ws.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, name: '<b>Bob</b>' }));
-    await a.waitFor('welcome');
-    await b.waitFor('match.start');
-    app!.runner.step();
-    const snap = (await a.waitFor('snapshot')) as ServerMessageOf<'snapshot'>;
+    await hello(a, 'Alice');
+    await hello(b, '<b>Bob</b>');
+
+    a.send({ type: 'lobby.create', name: 'Test', modeId: 'sandbox', settings: { dummies: 1 } });
+    const created = await a.waitFor('lobby.state');
+    const id = created.lobby.id;
+    await b.waitFor('lobby.list', (m) => m.lobbies.some((l) => l.id === id));
+
+    b.send({ type: 'lobby.join', lobbyId: id });
+    await b.waitFor('lobby.state');
+    b.send({ type: 'lobby.setReady', ready: true });
+    await a.waitFor('lobby.state', (m) => m.lobby.startProblem === null);
+    a.send({ type: 'lobby.start' });
+
+    const start = await b.waitFor('match.start');
+    expect(start.players.map((p) => p.name).sort()).toEqual(['<b>Bob</b>', 'Alice']);
+    const snap = await a.waitFor('snapshot');
     expect(snap.entities.filter((e) => e.kind === 'unit' && e.player)).toHaveLength(2);
+
+    a.send({ type: 'lobby.endMatch' });
+    expect((await b.waitFor('match.end')).result.reason).toBe('ended-by-host');
     a.ws.close();
     b.ws.close();
   });
@@ -209,44 +224,31 @@ describe('server over WebSocket', () => {
     const url = await startServer({ ACCESS_PASSWORD: 'secret' });
     const a = connect(url);
     await a.opened;
-    a.ws.send(
-      JSON.stringify({
-        type: 'hello',
-        protocol: PROTOCOL_VERSION,
-        name: 'A',
-        accessPassword: 'nope',
-      }),
-    );
+    a.send({ type: 'hello', protocol: PROTOCOL_VERSION, name: 'A', accessPassword: 'nope' });
     expect(await a.closed).toBe(4003);
 
     const b = connect(url);
     await b.opened;
-    b.ws.send(
-      JSON.stringify({ type: 'hello', protocol: 999, name: 'B', accessPassword: 'secret' }),
-    );
+    b.send({ type: 'hello', protocol: 999, name: 'B', accessPassword: 'secret' });
     expect(await b.closed).toBe(4000);
 
     const c = connect(url);
     await c.opened;
-    c.ws.send(
-      JSON.stringify({
-        type: 'hello',
-        protocol: PROTOCOL_VERSION,
-        name: 'C',
-        accessPassword: 'secret',
-      }),
-    );
+    c.send({ type: 'hello', protocol: PROTOCOL_VERSION, name: 'C', accessPassword: 'secret' });
     expect((await c.waitFor('welcome')).type).toBe('welcome');
     c.ws.close();
   });
 
-  it('requires hello before anything else', async () => {
+  it('requires hello first and reports lobby errors as messages', async () => {
     const url = await startServer();
     const a = connect(url);
     await a.opened;
-    a.ws.send(JSON.stringify({ type: 'input', seq: 0 }));
-    const err = (await a.waitFor('error')) as ServerMessageOf<'error'>;
-    expect(err.code).toBe('not_ready');
+    a.send({ type: 'input', seq: 0 });
+    expect((await a.waitFor('error')).code).toBe('not_ready');
+    a.send({ type: 'hello', protocol: PROTOCOL_VERSION, name: 'A' });
+    await a.waitFor('welcome');
+    a.send({ type: 'lobby.join', lobbyId: 'nope' });
+    expect((await a.waitFor('error', (m) => m.code !== 'not_ready')).code).toBe('lobby_not_found');
     a.ws.close();
   });
 });

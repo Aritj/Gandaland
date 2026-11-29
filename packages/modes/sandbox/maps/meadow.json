@@ -1,0 +1,65 @@
+{
+  "$schema": "../../../../docs/map.schema.json",
+  "formatVersion": 1,
+  "id": "meadow",
+  "name": "Training Meadow",
+  "author": "Gandaland",
+  "description": "Open grass with stone walls, a mud patch and pillars. Nothing here can hurt you.",
+  "modes": ["sandbox"],
+  "size": { "width": 1600, "height": 1100 },
+  "terrain": {
+    "grass": { "name": "Grass", "color": "#2d4a2b" },
+    "mud": { "name": "Mud", "color": "#4a3a26", "speedMultiplier": 0.5 },
+    "stone": {
+      "name": "Stone wall",
+      "color": "#57534e",
+      "outline": "#a8a29e",
+      "impassable": true,
+      "blocksProjectiles": true
+    }
+  },
+  "background": "grass",
+  "regions": [
+    {
+      "terrain": "mud",
+      "shape": {
+        "type": "polygon",
+        "points": [
+          { "x": 700, "y": 420 },
+          { "x": 900, "y": 400 },
+          { "x": 960, "y": 560 },
+          { "x": 860, "y": 700 },
+          { "x": 690, "y": 660 },
+          { "x": 640, "y": 540 }
+        ]
+      }
+    },
+    {
+      "terrain": "stone",
+      "shape": { "type": "rect", "center": { "x": 420, "y": 300 }, "width": 40, "height": 260 }
+    },
+    {
+      "terrain": "stone",
+      "shape": { "type": "rect", "center": { "x": 1180, "y": 800 }, "width": 40, "height": 260 }
+    },
+    {
+      "terrain": "stone",
+      "shape": { "type": "rect", "center": { "x": 800, "y": 140 }, "width": 300, "height": 40 }
+    },
+    {
+      "terrain": "stone",
+      "shape": { "type": "rect", "center": { "x": 800, "y": 960 }, "width": 300, "height": 40 }
+    }
+  ],
+  "obstacles": [
+    { "center": { "x": 420, "y": 800 }, "radius": 40, "color": "#6b7280" },
+    { "center": { "x": 1180, "y": 300 }, "radius": 40, "color": "#6b7280" }
+  ],
+  "spawns": {
+    "type": "ring",
+    "center": { "x": 800, "y": 550 },
+    "radius": 340,
+    "groupSpacing": 70,
+    "angleOffset": 180
+  }
+}

@@ -13,7 +13,10 @@
     "@gandaland/client-kit": "workspace:*",
     "@gandaland/engine": "workspace:*",
     "@gandaland/mode-lava-arena": "workspace:*",
-    "pixi.js": "^8.23.0"
+    "@gandaland/mode-sandbox": "workspace:*",
+    "@preact/signals": "^2.11.4",
+    "pixi.js": "^8.23.0",
+    "preact": "^11.2.0"
   },
   "devDependencies": {
     "vite": "^8.4.0"

@@ -1,0 +1,19 @@
+{
+  "name": "@gandaland/mode-sandbox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sandbox: an open arena with practice dummies. A playground for testing abilities.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/server.ts",
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@gandaland/client-kit": "workspace:*",
+    "@gandaland/engine": "workspace:*"
+  }
+}

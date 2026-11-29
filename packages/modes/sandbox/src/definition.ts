@@ -1,0 +1,69 @@
+import {
+  FRIENDLY_FIRE,
+  defineSettings,
+  ffaTeamConfig,
+  field,
+  parseMap,
+  teamsTeamConfig,
+  type GameModeDefinition,
+  type MapDefinition,
+  type SettingsOf,
+} from '@gandaland/engine';
+import meadow from '../maps/meadow.json';
+
+export const SANDBOX_MODE_ID = 'sandbox';
+export const SANDBOX_MAP: MapDefinition = parseMap(meadow);
+
+const fields = {
+  dummies: field.int({
+    label: 'Practice dummies',
+    help: 'Stationary targets that respawn after dying.',
+    min: 0,
+    max: 8,
+    default: 3,
+  }),
+  format: field.select({
+    label: 'Format',
+    default: 'ffa',
+    options: [
+      { value: 'ffa', label: 'Free for all' },
+      { value: 'teams', label: 'Two teams' },
+    ],
+  }),
+  friendlyFire: field.select({
+    label: 'Friendly fire',
+    default: 'full',
+    options: [
+      { value: 'off', label: 'Off' },
+      { value: 'knockbackOnly', label: 'Knockback only' },
+      { value: 'full', label: 'Full' },
+    ],
+    visibleIf: (s) => s.format === 'teams',
+  }),
+};
+
+export const sandboxSettings = defineSettings(fields);
+export type SandboxSettings = SettingsOf<typeof fields>;
+
+export const SANDBOX_MAX_PLAYERS = 8;
+
+export const sandboxDefinition: GameModeDefinition<SandboxSettings> = {
+  id: SANDBOX_MODE_ID,
+  name: 'Sandbox',
+  description: 'An open meadow with practice dummies. No rounds, no lava: try things out.',
+  minPlayers: 1,
+  maxPlayers: SANDBOX_MAX_PLAYERS,
+  settings: sandboxSettings,
+  teamConfig(s) {
+    if (s.format === 'ffa') return ffaTeamConfig(FRIENDLY_FIRE.full);
+    return teamsTeamConfig({
+      count: 2,
+      size: SANDBOX_MAX_PLAYERS / 2,
+      allowTeamPick: true,
+      friendlyFire: FRIENDLY_FIRE[s.friendlyFire],
+    });
+  },
+  formatLabel(s) {
+    return s.format === 'ffa' ? 'FFA' : 'Teams';
+  },
+};
