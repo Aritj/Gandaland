@@ -1,6 +1,6 @@
 /**
- * Every Lava Arena balance number lives here. Lobby settings override parts of it
- * (wired up in later milestones); maps describe geometry, not balance.
+ * Every Lava Arena balance number lives here (spell stats live in each spell's file, per
+ * level). Lobby settings override parts of it via `configForSettings`.
  */
 export interface LavaArenaConfig {
   wizard: { maxHp: number; moveSpeed: number; radius: number; mass: number };
@@ -25,6 +25,19 @@ export interface LavaArenaConfig {
     knockbackGrowth: { enabled: boolean; perDamage: number; max: number };
   };
   killCreditWindowSeconds: number;
+  rounds: {
+    count: number;
+    countdownSeconds: number;
+    /** A round that runs this long ends in a draw among the survivors. */
+    timeLimitSeconds: number;
+    roundEndSeconds: number;
+    matchEndSeconds: number;
+  };
+  /**
+   * Points per round: each team outlasted is worth `perTeamOutlasted`, the sole survivor gets
+   * `winBonus` on top, and every kill is worth `kill`.
+   */
+  scoring: { perTeamOutlasted: number; winBonus: number; kill: number };
 }
 
 export const LAVA_ARENA_CONFIG: LavaArenaConfig = {
@@ -43,4 +56,12 @@ export const LAVA_ARENA_CONFIG: LavaArenaConfig = {
     knockbackGrowth: { enabled: false, perDamage: 0.012, max: 3 },
   },
   killCreditWindowSeconds: 6,
+  rounds: {
+    count: 10,
+    countdownSeconds: 3,
+    timeLimitSeconds: 180,
+    roundEndSeconds: 5,
+    matchEndSeconds: 10,
+  },
+  scoring: { perTeamOutlasted: 1, winBonus: 1, kill: 1 },
 };

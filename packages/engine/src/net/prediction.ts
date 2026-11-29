@@ -87,6 +87,7 @@ export class LocalPredictor {
     unit.hp = server.hp;
     unit.maxHp = server.maxHp;
     unit.teamId = server.team;
+    unit.frozen = server.fz;
     if (predicted && unit.alive === server.alive && this.matches(predicted, server)) return null;
 
     const before = { ...unit.pos };

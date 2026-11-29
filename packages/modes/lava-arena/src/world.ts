@@ -6,8 +6,9 @@ import {
   type Unit,
 } from '@gandaland/engine';
 import { LAVA_ARENA_CONFIG, type LavaArenaConfig } from './config.js';
+import { LAVA_SPELLS } from './spells/index.js';
 
-/** Build a World for a Lava Arena map with the mode's physics and lava balance applied. */
+/** Build a World for a Lava Arena map with the mode's physics, spells and lava balance. */
 export function createArenaWorld(
   map: MapDefinition,
   config: LavaArenaConfig = LAVA_ARENA_CONFIG,
@@ -16,6 +17,7 @@ export function createArenaWorld(
 ): World {
   const world = new World({
     map,
+    abilities: LAVA_SPELLS,
     ...(teams ? { teams } : {}),
     config: {
       motion: {

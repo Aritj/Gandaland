@@ -4,12 +4,19 @@ import {
   SnapshotBuffer,
   Teams,
   TickClock,
+  add,
   applyTerrainSnapshot,
+  distance,
   entityFromSnapshot,
   interpolateEntities,
   isUnit,
   lerp,
+  normalize,
   parseMap,
+  scale,
+  statsAt,
+  sub,
+  type AbilityDefinition,
   type Command,
   type Entity,
   type EntityId,
@@ -19,32 +26,32 @@ import {
   type ServerMessageOf,
   type SnapshotMessage,
   type TeamDef,
+  type Unit,
   type UnitSnapshot,
   type Vec2,
 } from '@gandaland/engine';
 import {
+  AbilityBar,
   Camera,
   DebugOverlay,
+  EffectLayer,
+  EffectRegistry,
   EntityLayer,
   RenderRegistry,
   TerrainRenderer,
+  easeOut,
   obstacleRenderer,
   unitRenderer,
   type ClientGameMode,
   type ControlHint,
+  type ModeHud,
   type RenderContext,
 } from '@gandaland/client-kit';
 import type { ServerConnection } from '../net/connection.js';
+import { abilityKeys, quickCast, setQuickCast } from './controls.js';
 
 const NO_PREVIOUS = new Map<EntityId, Vec2>();
 const KILL_FEED_SECONDS = 6;
-
-const GENERIC_HINTS: ControlHint[] = [
-  { keys: ['Right-click'], text: 'move' },
-  { keys: ['S'], text: 'stop' },
-  { keys: ['K'], text: 'shove (debug)' },
-  { keys: ['F3'], text: 'network stats' },
-];
 
 export interface OnlineGameOptions {
   isHost(): boolean;
@@ -54,7 +61,8 @@ export interface OnlineGameOptions {
 
 /**
  * The in-match view for any mode: sends one input per tick, predicts the local unit,
- * interpolates everything else from server snapshots, and renders with the mode's renderers.
+ * interpolates everything else from server snapshots, and renders with the mode's renderers,
+ * effects and HUD. Abilities: press a slot key to aim, left-click to cast (or quick cast).
  */
 export class OnlineGame {
   private readonly tickRate: number;
@@ -63,7 +71,9 @@ export class OnlineGame {
   private readonly buffer = new SnapshotBuffer<SnapshotMessage>();
   private readonly clock: TickClock;
   private teams: Teams;
+  private teamDefs: TeamDef[];
   private readonly players = new Map<PlayerId, PlayerInfo>();
+  private readonly keys = abilityKeys();
 
   private seq = 0;
   private readonly commands: Command[] = [];
@@ -71,25 +81,30 @@ export class OnlineGame {
   private elapsed = 0;
   private renderOffset: Vec2 = { x: 0, y: 0 };
   private latest: SnapshotMessage | null = null;
+  private latestAt = 0;
   private readonly entityCache = new Map<EntityId, Entity>();
-  private respawnIn: number | null = null;
   private rtt = 0;
   private snapshotTimes: number[] = [];
+  private mouseScreen: Vec2 = { x: 0, y: 0 };
+  /** Ability slot being aimed (waiting for left-click), if any. */
+  private aiming: number | null = null;
 
   private readonly worldLayer = new Container();
   private readonly camera = new Camera(this.worldLayer);
   private readonly terrainView: TerrainRenderer;
   private readonly entities: EntityLayer;
+  private readonly effects: EffectLayer;
   private readonly markers = new Graphics();
   private moveMarker: { pos: Vec2; age: number } | null = null;
 
   private readonly hud: HTMLDivElement;
+  private readonly killFeed: HTMLDivElement;
   private readonly hpFill: HTMLDivElement;
   private readonly hpLabel: HTMLDivElement;
-  private readonly centerText: HTMLDivElement;
-  private readonly killFeed: HTMLDivElement;
   private readonly endButton: HTMLButtonElement;
+  private readonly abilityBar: AbilityBar;
   private readonly debug: DebugOverlay;
+  private readonly modeHud: ModeHud | null;
   private readonly cleanups: (() => void)[] = [];
   private readonly onTick = (ticker: Ticker): void => this.frame(ticker.deltaMS / 1000);
 
@@ -107,49 +122,60 @@ export class OnlineGame {
     this.tickSeconds = 1 / start.tickRate;
     this.predictor = new LocalPredictor(map, start.worldConfig, this.tickSeconds);
     this.clock = new TickClock(start.tickRate, Math.max(3, start.snapshotEvery * 2 + 1));
+    this.teamDefs = start.teams;
     this.teams = new Teams(start.teams);
     this.setPlayers(start.teams, start.players);
 
-    // --- rendering: generic defaults, then the mode's own render components
+    // --- rendering: generic defaults, then the mode's own components and effects
     const registry = new RenderRegistry('unit')
       .register('unit', unitRenderer)
       .register('obstacle', obstacleRenderer);
     mode.registerRenderers(registry);
+    const effectRegistry = new EffectRegistry().register('cast-flash', {
+      duration: 0.25,
+      draw(g, e, t) {
+        g.circle(e.pos.x, e.pos.y, 18 + 22 * easeOut(t)).stroke({
+          width: 3,
+          color: 0xffffff,
+          alpha: 0.7 * (1 - t),
+        });
+      },
+    });
+    mode.registerEffects?.(effectRegistry);
     this.terrainView = new TerrainRenderer(
       this.predictor.world.terrain,
       map.size.width,
       map.size.height,
     );
     this.entities = new EntityLayer(registry);
-    this.worldLayer.addChild(this.terrainView.root, this.markers, this.entities.root);
+    this.effects = new EffectLayer(effectRegistry);
+    this.worldLayer.addChild(
+      this.terrainView.root,
+      this.markers,
+      this.entities.root,
+      this.effects.root,
+    );
     app.stage.addChild(this.worldLayer);
 
     // --- HUD
     this.hud = document.createElement('div');
     this.hud.className = 'game-hud';
     this.hud.innerHTML = `
-      <div class="hud-help"><b class="title"></b> <span class="sub"></span><div class="lines"></div></div>
+      <div class="hud-help"><b class="title"></b> <span class="sub"></span><div class="lines"></div>
+        <label class="quick-cast"><input type="checkbox"> quick cast</label></div>
       <div class="hud-menu"><button class="end">End match</button><button class="leave">Leave</button></div>
       <div class="hud-killfeed"></div>
-      <div class="hud-center"></div>
-      <div class="hud-bottom"><div class="hud-hp"><div></div></div><div class="hud-hp-label"></div></div>`;
+      <div class="hud-bottom"><div class="hud-abilities"></div>
+        <div class="hud-hp"><div></div></div><div class="hud-hp-label"></div></div>`;
     host.appendChild(this.hud);
     this.q('.title').textContent = `${mode.name}: ${map.name}`;
     this.q('.sub').textContent = `by ${map.author}`;
-    const lines = this.q('.lines');
-    for (const hint of [...GENERIC_HINTS, ...(mode.controlHints ?? [])]) {
-      const row = document.createElement('div');
-      for (const key of hint.keys) {
-        const kbd = document.createElement('kbd');
-        kbd.textContent = key;
-        row.append(kbd, ' ');
-      }
-      row.append(hint.text);
-      lines.append(row);
-    }
+    this.renderHints();
+    const qc = this.q<HTMLInputElement>('.quick-cast input');
+    qc.checked = quickCast();
+    qc.addEventListener('change', () => setQuickCast(qc.checked));
     this.hpFill = this.q('.hud-hp > div');
     this.hpLabel = this.q('.hud-hp-label');
-    this.centerText = this.q('.hud-center');
     this.killFeed = this.q('.hud-killfeed');
     this.endButton = this.q<HTMLButtonElement>('.end');
     this.endButton.addEventListener('click', () => {
@@ -158,6 +184,9 @@ export class OnlineGame {
     this.q<HTMLButtonElement>('.leave').addEventListener('click', () => {
       if (window.confirm('Leave the match and the lobby?')) opts.onLeave();
     });
+    this.abilityBar = new AbilityBar(this.q('.hud-abilities'), this.keys, mode.abilities, (slot) =>
+      this.activateSlot(slot),
+    );
     this.debug = new DebugOverlay(this.hud);
 
     // --- network
@@ -166,7 +195,7 @@ export class OnlineGame {
       conn.on('match.players', (m) => this.setPlayers(m.teams, m.players)),
       conn.on('pong', (m) => (this.rtt = performance.now() - m.t)),
       conn.on('modeMessage', (m) => {
-        if (m.modeId === mode.id) mode.onModeMessage?.(m.name, m.payload);
+        if (m.modeId === mode.id) this.modeHud?.onModeMessage?.(m.name, m.payload);
       }),
     );
     const ping = setInterval(() => conn.send({ type: 'ping', t: performance.now() }), 2000);
@@ -175,22 +204,24 @@ export class OnlineGame {
 
     // --- input
     this.listen(app.canvas, 'contextmenu', (e) => e.preventDefault());
-    this.listen(app.canvas, 'pointerdown', (e) => {
-      if (e.button !== 2) return;
-      const target = this.camera.screenToWorld({ x: e.offsetX, y: e.offsetY });
-      this.commands.push({ type: 'move', x: target.x, y: target.y });
-      this.moveMarker = { pos: target, age: 0 };
+    this.listen(app.canvas, 'pointermove', (e) => {
+      this.mouseScreen = { x: e.offsetX, y: e.offsetY };
     });
+    this.listen(app.canvas, 'pointerdown', (e) => this.onPointerDown(e));
     this.listen(window, 'keydown', (e) => this.onKey(e));
 
-    // --- mode-specific UI and keys
-    const detach = mode.attach?.({
-      sendModeMessage: (name, payload) =>
-        conn.send({ type: 'modeMessage', modeId: mode.id, name, payload: payload ?? null }),
-      hud: this.hud,
-      isHost: opts.isHost(),
-    });
-    if (detach) this.cleanups.push(detach);
+    // --- mode-specific HUD
+    this.modeHud =
+      mode.attach?.({
+        sendModeMessage: (name, payload) =>
+          conn.send({ type: 'modeMessage', modeId: mode.id, name, payload: payload ?? null }),
+        hud: this.hud,
+        playerId,
+        isHost: () => opts.isHost(),
+        teams: () => this.teamDefs,
+        players: () => [...this.players.values()],
+        localUnit: () => this.localUnit(),
+      }) ?? null;
 
     app.ticker.add(this.onTick);
   }
@@ -198,6 +229,8 @@ export class OnlineGame {
   destroy(): void {
     this.app.ticker.remove(this.onTick);
     for (const fn of this.cleanups) fn();
+    this.modeHud?.destroy();
+    this.abilityBar.destroy();
     this.app.stage.removeChild(this.worldLayer);
     this.worldLayer.destroy({ children: true });
     this.debug.destroy();
@@ -206,22 +239,76 @@ export class OnlineGame {
 
   // ---- input --------------------------------------------------------------------------------
 
+  private mouseWorld(): Vec2 {
+    return this.camera.screenToWorld(this.mouseScreen);
+  }
+
+  private onPointerDown(e: PointerEvent): void {
+    this.mouseScreen = { x: e.offsetX, y: e.offsetY };
+    if (e.button === 0 && this.aiming !== null) {
+      this.castAt(this.aiming);
+      this.aiming = null;
+    } else if (e.button === 2) {
+      if (this.aiming !== null) {
+        this.aiming = null; // right-click cancels aiming
+        return;
+      }
+      const target = this.mouseWorld();
+      this.commands.push({ type: 'move', x: target.x, y: target.y });
+      this.moveMarker = { pos: target, age: 0 };
+    }
+  }
+
   private onKey(e: KeyboardEvent): void {
     if (e.repeat || e.target instanceof HTMLInputElement) return;
-    switch (e.key.toLowerCase()) {
-      case 's':
-        this.commands.push({ type: 'stop' });
-        this.moveMarker = null;
-        break;
-      case 'k':
-        this.commands.push({ type: 'cast', slot: 0, target: { kind: 'self' } });
-        break;
+    const key = e.key.toLowerCase();
+    const slot = this.keys.indexOf(key);
+    if (slot >= 0) {
+      this.activateSlot(slot);
+      return;
     }
+    if (key === 'escape') this.aiming = null;
+    else if (key === 's') {
+      this.commands.push({ type: 'stop' });
+      this.moveMarker = null;
+    }
+  }
+
+  private abilityIn(slot: number): AbilityDefinition | undefined {
+    const s = this.latest?.abilities[slot];
+    return s ? this.mode.abilities?.get(s.id) : undefined;
+  }
+
+  /** Key press (or click on the ability bar). */
+  private activateSlot(slot: number): void {
+    const def = this.abilityIn(slot);
+    if (!def) return;
+    if (def.targeting === 'self' || quickCast()) {
+      this.castAt(slot);
+      this.aiming = null;
+    } else {
+      this.aiming = this.aiming === slot ? null : slot;
+    }
+  }
+
+  private castAt(slot: number): void {
+    const def = this.abilityIn(slot);
+    if (!def) return;
+    const p = this.mouseWorld();
+    this.commands.push({
+      type: 'cast',
+      slot,
+      target: def.targeting === 'self' ? { kind: 'self' } : { kind: 'point', x: p.x, y: p.y },
+    });
+    // Immediate local feedback; the actual effect is server-confirmed.
+    const me = this.predictor.state;
+    if (me?.alive) this.effects.spawn({ kind: 'cast-flash', pos: { ...me.pos } });
   }
 
   // ---- network ------------------------------------------------------------------------------
 
   private setPlayers(teams: TeamDef[], players: PlayerInfo[]): void {
+    this.teamDefs = teams;
     this.teams = new Teams(teams);
     this.players.clear();
     for (const p of players) this.players.set(p.id, p);
@@ -238,23 +325,27 @@ export class OnlineGame {
     this.buffer.push(s);
     this.clock.onSnapshot(s.tick);
     this.latest = s;
+    this.latestAt = now;
 
     const mine = s.entities.find((e): e is UnitSnapshot => e.kind === 'unit' && e.id === s.you);
     const jump = this.predictor.reconcile(s.ack, mine ?? null);
     if (jump) {
-      // Smooth small corrections; snap on big ones (respawn, teleport).
+      // Smooth small corrections; snap on big ones (respawn, blink).
       const big = Math.hypot(jump.x, jump.y) > 80;
       this.renderOffset = big
         ? { x: 0, y: 0 }
         : { x: this.renderOffset.x + jump.x, y: this.renderOffset.y + jump.y };
     }
 
-    const mode = s.mode as { respawnIn?: number | null } | undefined;
-    this.respawnIn = mode?.respawnIn ?? null;
+    this.modeHud?.onState?.(s.mode);
     for (const ev of s.events) this.onGameEvent(ev, s);
   }
 
   private onGameEvent(ev: GameEventSnapshot, s: SnapshotMessage): void {
+    if (ev.type === 'effect') {
+      this.effects.spawn(ev);
+      return;
+    }
     if (ev.type !== 'death') return;
     const name = (id: EntityId | null): string => {
       const e = s.entities.find((x) => x.id === id);
@@ -299,18 +390,25 @@ export class OnlineGame {
     this.camera.fit(size.width, size.height, width, height);
     this.camera.apply(width, height);
 
-    const you = this.latest?.you ?? null;
-    const youEntity = you !== null ? this.entityCache.get(you) : undefined;
+    const me = this.localUnit();
     const ctx: RenderContext = {
       time: this.elapsed,
       dt,
-      viewerTeamId: youEntity?.teamId ?? null,
+      viewerTeamId: me?.teamId ?? null,
       teams: this.teams,
     };
     this.terrainView.update(this.elapsed);
     this.entities.sync(visible, NO_PREVIOUS, 1, ctx);
-    this.drawMarkers(dt);
-    this.updateHud(youEntity);
+    this.effects.update(dt, ctx);
+    this.drawMarkers(dt, me);
+    this.updateHud(me);
+    this.modeHud?.onFrame?.(dt);
+  }
+
+  private localUnit(): Unit | null {
+    const you = this.latest?.you ?? null;
+    const e = you !== null ? this.entityCache.get(you) : undefined;
+    return e && isUnit(e) ? e : null;
   }
 
   /** Remote entities interpolated in the past; the local unit predicted in the present. */
@@ -350,8 +448,32 @@ export class OnlineGame {
     return result;
   }
 
-  private drawMarkers(dt: number): void {
+  private drawMarkers(dt: number, me: Unit | null): void {
     const g = this.markers.clear();
+
+    // Aim indicator: range circle + line to the (range-clamped) cursor.
+    const aimed = this.aiming !== null ? this.abilityIn(this.aiming) : undefined;
+    const slot = this.aiming !== null ? this.latest?.abilities[this.aiming] : null;
+    if (aimed && slot && me?.alive) {
+      const range = statsAt(aimed, slot.level).range;
+      const mouse = this.mouseWorld();
+      let tip = mouse;
+      if (range !== undefined) {
+        g.circle(me.pos.x, me.pos.y, range).stroke({ width: 2, color: aimed.color, alpha: 0.35 });
+        if (distance(mouse, me.pos) > range || aimed.targeting === 'direction') {
+          tip = add(me.pos, scale(normalize(sub(mouse, me.pos)), range));
+        }
+      }
+      g.moveTo(me.pos.x, me.pos.y).lineTo(tip.x, tip.y).stroke({
+        width: 3,
+        color: aimed.color,
+        alpha: 0.6,
+      });
+      g.circle(tip.x, tip.y, 10).stroke({ width: 2, color: aimed.color, alpha: 0.9 });
+    } else if (aimed && !me?.alive) {
+      this.aiming = null;
+    }
+
     if (!this.moveMarker) return;
     this.moveMarker.age += dt;
     const t = this.moveMarker.age / 0.5;
@@ -366,21 +488,16 @@ export class OnlineGame {
     });
   }
 
-  private updateHud(you: Entity | undefined): void {
-    const unit = you && isUnit(you) ? you : null;
+  private updateHud(unit: Unit | null): void {
     const frac = unit ? Math.max(0, unit.hp / unit.maxHp) : 0;
     this.hpFill.style.width = `${frac * 100}%`;
     this.hpLabel.textContent = unit ? `${Math.ceil(unit.hp)} / ${unit.maxHp}` : '';
     this.endButton.hidden = !this.opts.isHost();
-    if (unit && !unit.alive) {
-      const secs = this.respawnIn !== null ? Math.ceil(this.respawnIn) : null;
-      this.centerText.textContent = 'You died';
-      const small = document.createElement('small');
-      small.textContent = secs !== null ? `Respawning in ${secs}…` : '';
-      this.centerText.append(small);
-    } else {
-      this.centerText.textContent = '';
-    }
+    this.abilityBar.update(
+      this.latest?.abilities ?? [],
+      (performance.now() - this.latestAt) / 1000,
+      this.aiming,
+    );
 
     const kb = unit ? Math.hypot(unit.knockbackVel.x, unit.knockbackVel.y) : 0;
     this.debug.set('fps', this.app.ticker.FPS);
@@ -399,6 +516,29 @@ export class OnlineGame {
   }
 
   // ---- helpers ------------------------------------------------------------------------------
+
+  private renderHints(): void {
+    const keys = this.keys.map((k) => k.toUpperCase());
+    const hints: ControlHint[] = [
+      { keys: ['Right-click'], text: 'move' },
+      { keys: [keys.slice(0, 3).join(' ')], text: 'aim spell, then left-click' },
+      { keys: ['Esc'], text: 'cancel aim' },
+      { keys: ['S'], text: 'stop' },
+      ...(this.mode.controlHints ?? []),
+      { keys: ['F3'], text: 'network stats' },
+    ];
+    const lines = this.q('.lines');
+    for (const hint of hints) {
+      const row = document.createElement('div');
+      for (const key of hint.keys) {
+        const kbd = document.createElement('kbd');
+        kbd.textContent = key;
+        row.append(kbd, ' ');
+      }
+      row.append(hint.text);
+      lines.append(row);
+    }
+  }
 
   private q<T extends HTMLElement = HTMLDivElement>(selector: string): T {
     const el = this.hud.querySelector<T>(selector);

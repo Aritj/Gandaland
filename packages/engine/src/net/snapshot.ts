@@ -1,6 +1,14 @@
-import { Layer, createUnit, type Entity, type Obstacle, type Unit } from '../core/entity.js';
+import { statsAt } from '../abilities/ability.js';
+import {
+  Layer,
+  createUnit,
+  type Entity,
+  type Obstacle,
+  type Projectile,
+  type Unit,
+} from '../core/entity.js';
 import type { EntityId, PlayerId, TeamId } from '../core/ids.js';
-import type { EngineEvents } from '../core/world.js';
+import type { EngineEvents, World } from '../core/world.js';
 import { cloneShape } from '../map/geometry.js';
 import type { TerrainType } from '../map/map-schema.js';
 import type { RuntimeRegion, Terrain } from '../map/terrain.js';
@@ -27,6 +35,31 @@ export interface UnitSnapshot {
   speed: number;
   mass: number;
   kbm: number;
+  /** Frozen (can't walk or cast). */
+  fz: boolean;
+}
+
+export interface ProjectileSnapshot {
+  kind: 'projectile';
+  id: EntityId;
+  rk: string;
+  x: number;
+  y: number;
+  r: number;
+  team: TeamId | null;
+  /** Velocity, for trails and orientation. */
+  vx: number;
+  vy: number;
+}
+
+/** The local player's ability slots (sent only to the owner). */
+export interface AbilitySlotSnapshot {
+  id: string;
+  level: number;
+  /** Seconds until ready. */
+  cd: number;
+  /** Full cooldown at this level (for the sweep). */
+  cdMax: number;
 }
 
 export interface ObstacleSnapshot {
@@ -41,7 +74,7 @@ export interface ObstacleSnapshot {
   bp: boolean;
 }
 
-export type EntitySnapshot = UnitSnapshot | ObstacleSnapshot;
+export type EntitySnapshot = UnitSnapshot | ObstacleSnapshot | ProjectileSnapshot;
 
 export interface TerrainSnapshot {
   version: number;
@@ -51,7 +84,10 @@ export interface TerrainSnapshot {
 
 /** Gameplay events forwarded to clients (effects, kill feed, sounds). */
 export type GameEventSnapshot =
-  ({ type: 'damage' } & EngineEvents['damage']) | ({ type: 'death' } & EngineEvents['death']);
+  | ({ type: 'damage' } & EngineEvents['damage'])
+  | ({ type: 'death' } & EngineEvents['death'])
+  | ({ type: 'cast' } & EngineEvents['cast'])
+  | ({ type: 'effect' } & EngineEvents['effect']);
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
@@ -77,6 +113,20 @@ export function snapshotEntity(e: Entity): EntitySnapshot {
       speed: e.moveSpeed,
       mass: e.mass,
       kbm: r3(e.knockbackMul),
+      fz: e.frozen,
+    };
+  }
+  if (e.kind === 'projectile') {
+    return {
+      kind: 'projectile',
+      id: e.id,
+      rk: e.renderKey,
+      x: r2(e.pos.x),
+      y: r2(e.pos.y),
+      r: e.radius,
+      team: e.teamId,
+      vx: r2(e.vel.x),
+      vy: r2(e.vel.y),
     };
   }
   return {
@@ -108,6 +158,21 @@ export function applyUnitSnapshot(unit: Unit, s: UnitSnapshot): void {
   unit.moveSpeed = s.speed;
   unit.mass = s.mass;
   unit.knockbackMul = s.kbm;
+  unit.frozen = s.fz;
+}
+
+/** A unit's ability slots with cooldowns, for its owner's ability bar. */
+export function snapshotAbilities(world: World, unit: Unit): (AbilitySlotSnapshot | null)[] {
+  return unit.abilities.map((slot) => {
+    if (!slot) return null;
+    const def = world.abilities.definition(slot);
+    return {
+      id: slot.abilityId,
+      level: slot.level,
+      cd: r2(world.abilities.cooldownLeft(slot)),
+      cdMax: def ? statsAt(def, slot.level).cooldown : 0,
+    };
+  });
 }
 
 /** Build (or update in place, if `existing` matches) an entity from its snapshot. */
@@ -119,6 +184,30 @@ export function entityFromSnapshot(s: EntitySnapshot, existing?: Entity): Entity
         : createUnit(s.id, { pos: { x: s.x, y: s.y }, teamId: s.team });
     applyUnitSnapshot(unit, s);
     return unit;
+  }
+  if (s.kind === 'projectile') {
+    if (existing?.kind === 'projectile' && existing.id === s.id) {
+      existing.pos = { x: s.x, y: s.y };
+      existing.vel = { x: s.vx, y: s.vy };
+      return existing;
+    }
+    const projectile: Projectile = {
+      id: s.id,
+      kind: 'projectile',
+      renderKey: s.rk,
+      pos: { x: s.x, y: s.y },
+      radius: s.r,
+      teamId: s.team,
+      layers: Layer.Projectile,
+      collidesWith: 0,
+      ownerId: null,
+      abilityId: null,
+      vel: { x: s.vx, y: s.vy },
+      expiresAt: Infinity,
+      hitIds: new Set(),
+      hooks: {},
+    };
+    return projectile;
   }
   if (existing?.kind === 'obstacle' && existing.id === s.id) {
     existing.pos = { x: s.x, y: s.y };

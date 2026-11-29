@@ -90,6 +90,9 @@ importers:
       '@gandaland/engine':
         specifier: workspace:*
         version: link:../../engine
+      pixi.js:
+        specifier: ^8.23.0
+        version: 8.23.0
 
   packages/modes/sandbox:
     dependencies:
@@ -99,6 +102,12 @@ importers:
       '@gandaland/engine':
         specifier: workspace:*
         version: link:../../engine
+      '@gandaland/mode-lava-arena':
+        specifier: workspace:*
+        version: link:../lava-arena
+      pixi.js:
+        specifier: ^8.23.0
+        version: 8.23.0
 
   packages/server:
     dependencies:

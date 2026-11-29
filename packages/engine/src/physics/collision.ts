@@ -3,6 +3,32 @@ import type { Unit } from '../core/entity.js';
 import { signedDistance, type SignedDistance } from '../map/geometry.js';
 import type { Shape } from '../map/map-schema.js';
 
+/**
+ * A circle of radius `r` moving from `from` to `to`: the fraction t ∈ [0, 1] of the path at
+ * which it first touches a static circle (`center`, `radius`), or null if it never does.
+ * Swept tests keep fast projectiles from tunneling through targets between ticks.
+ */
+export function sweptCircleHit(
+  from: Vec2,
+  to: Vec2,
+  r: number,
+  center: Vec2,
+  radius: number,
+): number | null {
+  const d = sub(to, from);
+  const f = sub(from, center);
+  const rr = r + radius;
+  const c = dot(f, f) - rr * rr;
+  if (c <= 0) return 0; // already touching
+  const a = dot(d, d);
+  if (a <= 1e-12) return null;
+  const b = 2 * dot(f, d);
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return null;
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  return t >= 0 && t <= 1 ? t : null;
+}
+
 export function circlesOverlap(a: Vec2, ra: number, b: Vec2, rb: number): boolean {
   const dx = b.x - a.x;
   const dy = b.y - a.y;

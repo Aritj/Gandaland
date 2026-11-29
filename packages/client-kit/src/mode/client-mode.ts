@@ -1,4 +1,5 @@
-import type { GameModeDefinition } from '@gandaland/engine';
+import type { GameModeDefinition, PlayerId, PlayerInfo, TeamDef, Unit } from '@gandaland/engine';
+import type { EffectRegistry } from '../render/effects.js';
 import type { RenderRegistry } from '../render/render-registry.js';
 
 /** What the client gives a mode while a match of that mode is running. */
@@ -7,7 +8,21 @@ export interface ClientModeContext {
   sendModeMessage(name: string, payload?: unknown): void;
   /** Container for mode-specific HUD elements (absolutely positioned over the game). */
   readonly hud: HTMLElement;
-  readonly isHost: boolean;
+  readonly playerId: PlayerId;
+  isHost(): boolean;
+  teams(): TeamDef[];
+  players(): PlayerInfo[];
+  /** The local player's unit as last seen (null if none). */
+  localUnit(): Unit | null;
+}
+
+/** A running mode HUD. Created by `attach`, destroyed when the match view closes. */
+export interface ModeHud {
+  /** The mode's per-player state from each snapshot (validate shape; it's network data). */
+  onState?(state: unknown): void;
+  onFrame?(dt: number): void;
+  onModeMessage?(name: string, payload: unknown): void;
+  destroy(): void;
 }
 
 export interface ControlHint {
@@ -19,10 +34,10 @@ export interface ControlHint {
 export interface ClientGameMode<S> extends GameModeDefinition<S> {
   /** Register render components for the mode's entity render keys. */
   registerRenderers(registry: RenderRegistry): void;
+  /** Register renderers for the effect kinds the mode's abilities emit. */
+  registerEffects?(registry: EffectRegistry): void;
   /** Extra lines for the controls help panel. */
   readonly controlHints?: readonly ControlHint[];
-  /** Called when a match starts; return a cleanup function. Add HUD widgets and keys here. */
-  attach?(ctx: ClientModeContext): () => void;
-  /** Mode-specific server messages (validate payloads; they come from the network). */
-  onModeMessage?(name: string, payload: unknown): void;
+  /** Called when a match starts: add HUD widgets and keys here. */
+  attach?(ctx: ClientModeContext): ModeHud;
 }

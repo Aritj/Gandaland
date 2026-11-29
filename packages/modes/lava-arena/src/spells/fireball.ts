@@ -1,0 +1,70 @@
+import { add, defineAbility, normalize, scale, type BaseAbilityStats } from '@gandaland/engine';
+
+export interface FireballStats extends BaseAbilityStats {
+  damage: number;
+  knockback: number;
+  speed: number;
+  range: number;
+  radius: number;
+}
+
+/**
+ * Skillshot. Explodes on the first thing it touches: an enemy (damage + knockback), an
+ * obstacle, or another projectile (both are destroyed).
+ */
+export const fireball = defineAbility<FireballStats>({
+  id: 'fireball',
+  name: 'Fireball',
+  description:
+    'Hurl a ball of fire that explodes on the first thing it touches, knocking enemies back.',
+  icon: '🔥',
+  color: 0xf97316,
+  targeting: 'direction',
+  cost: 0,
+  upgradeCosts: [3, 4, 5, 6],
+  levels: [
+    { cooldown: 1.6, damage: 9, knockback: 560, speed: 720, range: 900, radius: 11 },
+    { cooldown: 1.5, damage: 10, knockback: 600, speed: 750, range: 920, radius: 11 },
+    { cooldown: 1.4, damage: 11, knockback: 640, speed: 780, range: 940, radius: 12 },
+    { cooldown: 1.3, damage: 12, knockback: 690, speed: 810, range: 960, radius: 12 },
+    { cooldown: 1.2, damage: 13, knockback: 740, speed: 840, range: 980, radius: 13 },
+  ],
+  onCast({ world, caster, abilityId, cause }, target, s) {
+    if (target.kind !== 'direction') return;
+    world.spawnProjectile({
+      owner: caster,
+      abilityId,
+      renderKey: 'fireball',
+      pos: add(caster.pos, scale(target.dir, caster.radius + s.radius + 2)),
+      vel: scale(target.dir, s.speed),
+      radius: s.radius,
+      lifetime: s.range / s.speed,
+      hooks: {
+        onHitUnit(w, self, unit) {
+          const source = w.projectileOwner(self) ?? self;
+          w.dealDamage(unit, s.damage, { source, cause });
+          w.applyKnockback(unit, scale(normalize(self.vel), s.knockback), { source, cause });
+          w.emitEffect({ kind: 'explosion', pos: self.pos, radius: 36 });
+          return 'destroy';
+        },
+        onHitObstacle(w, self) {
+          w.emitEffect({ kind: 'explosion', pos: self.pos, radius: 24 });
+          return 'destroy';
+        },
+        onHitProjectile(w, self) {
+          w.emitEffect({ kind: 'explosion', pos: self.pos, radius: 24 });
+          return 'destroy';
+        },
+        onExpire(w, self) {
+          w.emitEffect({ kind: 'fizzle', pos: self.pos, radius: 14 });
+        },
+      },
+    });
+  },
+  describe: (s) => [
+    `Damage ${s.damage}`,
+    `Knockback ${s.knockback}`,
+    `Range ${s.range}`,
+    `Cooldown ${s.cooldown}s`,
+  ],
+});

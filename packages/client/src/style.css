@@ -648,3 +648,240 @@ input[type='checkbox'] {
   background: rgba(0, 0, 0, 0.55);
   border-radius: 4px;
 }
+
+/* ---------- ability bar ---------- */
+
+.hud-abilities {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+.ability-bar {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.ability {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border: 2px solid #57534e;
+  border-radius: 8px;
+  background: rgba(20, 12, 10, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ability.empty {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ability.selected {
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 16px rgba(255, 255, 255, 0.5);
+}
+
+.ability .icon {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.ability.cooling .icon {
+  filter: grayscale(0.8) brightness(0.7);
+}
+
+.ability .cd {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 17px;
+  text-shadow: 0 1px 3px #000;
+}
+
+.ability .key {
+  position: absolute;
+  top: 1px;
+  left: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #e7e5e4;
+  text-shadow: 0 1px 2px #000;
+}
+
+.ability .pips {
+  position: absolute;
+  bottom: -1px;
+  right: 4px;
+  font-size: 12px;
+  letter-spacing: -1px;
+  color: #fbbf24;
+}
+
+.quick-cast {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.quick-cast input {
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- Lava Arena HUD ---------- */
+
+.lava-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.lava-top {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 14px;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lava-center {
+  position: absolute;
+  top: 34%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  text-shadow: 0 2px 10px #000;
+}
+
+.lava-center .big {
+  font-size: 96px;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.lava-center .mid {
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.lava-center .sub {
+  font-size: 16px;
+  margin-top: 6px;
+  color: #e7e5e4;
+}
+
+.lava-center .placements {
+  margin: 12px auto 0;
+  padding: 10px 18px 10px 36px;
+  text-align: left;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 8px;
+  font-size: 17px;
+  line-height: 1.6;
+  display: inline-block;
+}
+
+.lava-center .gain {
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+.lava-board {
+  position: absolute;
+  top: 50px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.lava-scores {
+  margin-top: 10px;
+  padding: 10px 16px;
+  background: rgba(10, 6, 5, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-shadow: none;
+  min-width: 340px;
+}
+
+.lava-scores h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.lava-scores table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.lava-scores th {
+  color: var(--muted);
+  font-weight: 500;
+  text-align: right;
+  padding: 2px 8px;
+}
+
+.lava-scores td {
+  padding: 3px 8px;
+  text-align: left;
+}
+
+.lava-scores td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.lava-scores .team-row td {
+  font-weight: 600;
+}
+
+.lava-scores .member-row td {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: pre;
+}
+
+.lava-scores .dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.standings {
+  margin: 6px 0 0;
+  padding-left: 22px;
+}
+
+.standings li {
+  padding: 2px 0;
+}
+
+.standings .dot {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.standings .winner {
+  font-weight: 700;
+  color: #fde68a;
+}

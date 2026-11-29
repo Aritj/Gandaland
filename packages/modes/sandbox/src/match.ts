@@ -2,9 +2,7 @@ import {
   Teams,
   World,
   computeSpawnPoints,
-  debugShove,
   spawnPlayerUnits,
-  type CastTarget,
   type MatchContext,
   type MatchController,
   type MatchResult,
@@ -13,13 +11,21 @@ import {
   type Unit,
   type Vec2,
 } from '@gandaland/engine';
+import { LAVA_SPELLS, STARTING_LOADOUT } from '@gandaland/mode-lava-arena';
 import { SANDBOX_MAP, type SandboxSettings } from './definition.js';
 
 const DUMMY_TEAM = 'dummies';
 const PLAYER_RESPAWN_SECONDS = 2;
 const DUMMY_RESPAWN_SECONDS = 2;
 
-/** No rounds, no hazards: players and dummies respawn forever until the host ends it. */
+export interface SandboxState {
+  respawnIn: number | null;
+}
+
+/**
+ * No rounds, no hazards: a playground for trying abilities. Players get the Lava Arena
+ * starting spells; players and dummies respawn forever until the host ends the match.
+ */
 export class SandboxMatch implements MatchController {
   readonly world: World;
   private readonly roster: PlayerInfo[];
@@ -31,10 +37,18 @@ export class SandboxMatch implements MatchController {
   constructor(ctx: MatchContext, settings: SandboxSettings) {
     const teams = new Teams(ctx.teams, ctx.friendlyFire);
     teams.add({ id: DUMMY_TEAM, name: 'Dummies', color: 0x78716c });
-    this.world = new World({ map: SANDBOX_MAP, teams, config: { seed: ctx.seed } });
+    this.world = new World({
+      map: SANDBOX_MAP,
+      teams,
+      abilities: LAVA_SPELLS,
+      config: { seed: ctx.seed },
+    });
     this.roster = [...ctx.players];
     this.units = spawnPlayerUnits(this.world, ctx, () => ({ moveSpeed: 240 }));
-    for (const u of this.units.values()) this.home.set(u, { ...u.pos });
+    for (const u of this.units.values()) {
+      this.home.set(u, { ...u.pos });
+      STARTING_LOADOUT.forEach((id, slot) => this.world.abilities.grant(u, slot, id));
+    }
 
     // Dummies stand in a loose circle around the middle.
     const spots = computeSpawnPoints(
@@ -65,13 +79,8 @@ export class SandboxMatch implements MatchController {
     return this.units.get(playerId);
   }
 
-  onCast(playerId: PlayerId, slot: number, _target: CastTarget): void {
-    const unit = this.units.get(playerId);
-    if (unit?.alive && slot === 0) debugShove(this.world, unit);
-  }
-
   onModeMessage(): void {
-    // Sandbox has no mode-specific messages yet.
+    // Sandbox has no mode-specific messages.
   }
 
   tick(dt: number): void {
@@ -89,7 +98,7 @@ export class SandboxMatch implements MatchController {
     }
   }
 
-  serializeForPlayer(playerId: PlayerId): unknown {
+  serializeForPlayer(playerId: PlayerId): SandboxState {
     const unit = this.units.get(playerId);
     const since = unit ? this.diedAt.get(unit) : undefined;
     return {

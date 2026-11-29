@@ -101,3 +101,28 @@ client's `OnlineGame`.
 - **Client** (`client/src/`): `GameClient` owns the connection and app state as Preact signals.
   The UI (`ui/`) renders from those signals, and `OnlineGame` is the Pixi in-match view for any
   mode.
+
+## Abilities, projectiles and match flow
+
+- **Abilities** (`engine/src/abilities/`): `defineAbility({ targeting, levels, onCast, ... })`
+  with per-level stats and validated cost tables. `world.abilities` (the `AbilitySystem`) owns
+  casting: it checks alive, frozen, slot, cooldown, target and range, resolves cursor points into
+  directions or clamped points, turns the caster, then calls `onCast`. Units hold
+  `abilities[slot] = { abilityId, level, readyAt }`. The runner sends cast commands straight to
+  the ability system, so modes don't route casts.
+- **Projectiles**: entities with composable hooks (`onUpdate`, `onHitUnit`, `onHitObstacle`,
+  `onHitProjectile`, `onExpire`). Hits are swept, against units and obstacles and also between
+  projectiles (in relative motion), so fast shots never tunnel. Owner immunity and
+  friendly-fire collision rules live in the engine.
+- **Effects**: `world.emitEffect({ kind, pos, ... })` is a visual-only event forwarded in
+  snapshots. Clients draw it with whatever renderer the mode registered for that kind.
+- **Kill credit**: the last enemy hit within the credit window gets the kill. So does the
+  attacker who knocked the victim off safe ground, if the victim never made it back, however
+  long the swim.
+- **Match flow**: `PhaseMachine` runs timed and open-ended phases with enter/tick/exit hooks.
+  `unit.frozen` stops walking and casting (countdowns, round ends) and is part of the predicted
+  state.
+- **Client**: the generic ability bar (cooldown sweep, pips, tooltips), aiming (key → aim
+  line with range circle → left-click, optional quick cast) and the effect layer live in
+  `client-kit` and `OnlineGame`. A mode's `attach()` returns a `ModeHud` that receives the mode
+  state from each snapshot.

@@ -1,0 +1,99 @@
+# Adding an ability
+
+Abilities live one per file in their mode's package, e.g.
+`packages/modes/lava-arena/src/spells/fireball.ts`. A typical ability is 30–60 lines: a stats
+table per level and an `onCast` that uses engine helpers.
+
+## 1. Write the file
+
+```ts
+import { add, defineAbility, normalize, scale, type BaseAbilityStats } from '@gandaland/engine';
+
+export interface FireballStats extends BaseAbilityStats {
+  damage: number;
+  knockback: number;
+  speed: number;
+  range: number;
+  radius: number;
+}
+
+export const fireball = defineAbility<FireballStats>({
+  id: 'fireball',
+  name: 'Fireball',
+  description: 'Hurl a ball of fire that explodes on the first thing it touches.',
+  icon: '🔥', // emoji/letters until real icons exist
+  color: 0xf97316, // ability bar border and aim line
+  targeting: 'direction', // 'direction' | 'point' | 'unit' | 'self'
+  cost: 0, // shop price (milestone 6)
+  upgradeCosts: [3, 4, 5, 6], // to level 2, 3, 4, 5
+  levels: [
+    { cooldown: 1.6, damage: 9, knockback: 560, speed: 720, range: 900, radius: 11 },
+    // ...one entry per level
+  ],
+  onCast({ world, caster, abilityId, cause }, target, s) {
+    if (target.kind !== 'direction') return;
+    world.spawnProjectile({
+      owner: caster,
+      abilityId,
+      renderKey: 'fireball', // the client draws it with this render component
+      pos: add(caster.pos, scale(target.dir, caster.radius + s.radius + 2)),
+      vel: scale(target.dir, s.speed),
+      radius: s.radius,
+      lifetime: s.range / s.speed,
+      hooks: {
+        onHitUnit(w, self, unit) {
+          const source = w.projectileOwner(self) ?? self;
+          w.dealDamage(unit, s.damage, { source, cause });
+          w.applyKnockback(unit, scale(normalize(self.vel), s.knockback), { source, cause });
+          w.emitEffect({ kind: 'explosion', pos: self.pos, radius: 36 });
+          return 'destroy';
+        },
+      },
+    });
+  },
+  describe: (s) => [`Damage ${s.damage}`, `Knockback ${s.knockback}`], // tooltip lines
+});
+```
+
+### What the engine already does for you
+
+- **Validation**: the ability system checks alive, frozen, owned slot, cooldown, target and
+  range before `onCast` runs. Point targets are clamped to `range`, a cursor point becomes a
+  direction for `'direction'` abilities, and the caster turns to face the target.
+- **Teams and friendly fire**: never check teams yourself. `dealDamage` and `applyKnockback`
+  apply the lobby's friendly-fire policy. Projectiles only collide with allies when the
+  policy says spells collide, and never with their owner.
+- **Kill credit**: pass the caster (the projectile's owner) as `source`, and lava deaths after
+  your knockback count as your kill.
+- **Projectiles**: swept collisions, so fast shots don't tunnel through targets. The default
+  hook behavior is "destroy on contact" for units, obstacles and other projectiles. Return
+  `'pass'` from a hook to keep flying (each unit is only hit once). Other hooks:
+  `onHitObstacle`, `onHitProjectile`, `onUpdate` (homing, curving) and `onExpire`.
+
+### Useful helpers on `world`
+
+`spawnProjectile`, `projectileOwner`, `dealDamage`, `applyKnockback`, `teleport`,
+`unitsInRadius`, `isEnemy` / `isAlly` / `canAffect`, `emitEffect`, `rng`, `time`, `terrain`.
+
+## 2. Register it
+
+Add it to the mode's ability registry, e.g. `LAVA_SPELLS` in `spells/index.ts`. To give it to
+players at the start, add it to the loadout (`STARTING_LOADOUT`). Shop purchases arrive in
+milestone 6.
+
+## 3. Make it look good (client)
+
+In the mode's client entry:
+
+- `registerRenderers`: a `RenderComponent` for each new `renderKey` (e.g. the fireball's glowing
+  core and trail).
+- `registerEffects`: an `EffectRenderer` for each effect `kind` you emit (`duration` plus a
+  `draw(g, effect, t)` that is called every frame with t from 0 to 1).
+
+See `packages/modes/lava-arena/src/client/visuals.ts`.
+
+## 4. Test it
+
+Add a test next to the existing ones (`packages/modes/lava-arena/src/match.test.ts`): build an
+arena world, grant the ability, `world.abilities.cast(...)`, step the world, and assert on HP,
+knockback, position and effects.

@@ -60,6 +60,34 @@ describe('World', () => {
     expect(deaths[0]?.assistIds).toEqual([helper.id]);
   });
 
+  it('credits a slow lava death to whoever knocked the victim in', () => {
+    const w = makeWorld();
+    const attacker = w.spawnUnit({ pos: { x: 500, y: 500 }, teamId: 'blue' });
+    const victim = w.spawnUnit({ pos: { x: 780, y: 500 }, teamId: 'red', maxHp: 100 });
+    const deaths: DeathEvent[] = [];
+    w.events.on('death', (e) => deaths.push(e));
+    w.applyKnockback(victim, { x: 300, y: 0 }, { source: attacker });
+    run(w, 12); // 10 dps lava: dies after ~10 s, well past the 6 s window
+    expect(victim.alive).toBe(false);
+    expect(deaths[0]?.killerId).toBe(attacker.id);
+  });
+
+  it('drops that credit if the victim made it back to safe ground', () => {
+    const w = makeWorld();
+    const attacker = w.spawnUnit({ pos: { x: 500, y: 500 }, teamId: 'blue' });
+    const victim = w.spawnUnit({ pos: { x: 780, y: 500 }, teamId: 'red', maxHp: 100 });
+    w.applyKnockback(victim, { x: 300, y: 0 }, { source: attacker });
+    run(w, 1);
+    w.commandMove(victim, { x: 700, y: 500 }); // walk back onto the platform...
+    run(w, 7);
+    w.commandMove(victim, { x: 900, y: 500 }); // ...then wander into the lava alone
+    let killer: number | null = -1;
+    w.events.on('death', (e) => (killer = e.killerId));
+    run(w, 12);
+    expect(victim.alive).toBe(false);
+    expect(killer).toBeNull();
+  });
+
   it('gives no kill credit to allies or after the credit window', () => {
     const w = makeWorld();
     const ally = w.spawnUnit({ pos: { x: 500, y: 500 }, teamId: 'red' });

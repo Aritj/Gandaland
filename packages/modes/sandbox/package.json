@@ -14,6 +14,8 @@
   },
   "dependencies": {
     "@gandaland/client-kit": "workspace:*",
-    "@gandaland/engine": "workspace:*"
+    "@gandaland/engine": "workspace:*",
+    "@gandaland/mode-lava-arena": "workspace:*",
+    "pixi.js": "^8.23.0"
   }
 }

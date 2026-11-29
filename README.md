@@ -7,10 +7,9 @@ password-protected lobby, pick a game mode and its settings (FFA or teams), and 
 The first mode is **Lava Arena**: wizards on a shrinking platform surrounded by lava. Knock your
 enemies into the lava and be the last one standing.
 
-> **Status: milestone 3 of 8.** Lobbies work: create a (password-protected) lobby, pick a game
-> mode and its settings, sort players into teams, chat, ready up and play. Two modes so far: the
-> Lava Arena playground and a Sandbox. Spells, rounds and the shop come next. See
-> [Roadmap](#roadmap).
+> **Status: milestone 4 of 8.** Lava Arena is playable: lobbies, Fireball / Blink / Shockwave,
+> rounds with a shrinking platform, scoring and a final scoreboard. Next: team scoring polish,
+> then gold, the shop and more spells. See [Roadmap](#roadmap).
 
 ## Quick start
 
@@ -27,8 +26,12 @@ Open http://localhost:5173, pick a name, create a lobby and share its invite lin
 (`/lobby/<code>`). To play against yourself, open a second browser profile or a private window:
 tabs share the remembered name.
 
-In a match: **right-click** to move, **S** to stop, **K** debug shove (push nearby units),
-**F3** network stats. Lava Arena also has **P** / **O** to shrink / reset the platform (debug).
+In a match: **right-click** to move, **Q / W / E** to aim a spell then **left-click** to cast
+(tick "quick cast" in the help panel to cast instantly at the cursor), **Esc** or right-click to
+cancel aiming, **S** to stop, hold **Tab** for the scoreboard, **F3** for network stats.
+
+Lava Arena scoring per round: 1 point per team you outlast, +1 for the last team standing, and
++1 per kill. Knocking someone into the lava counts as your kill.
 
 ## Running it for real (one process, one port)
 
@@ -68,6 +71,10 @@ docs/                  architecture notes, guides, map JSON schema
 
 More detail: [docs/architecture.md](docs/architecture.md).
 
+## Adding an ability
+
+One file per ability, usually 30–60 lines. See [docs/adding-an-ability.md](docs/adding-an-ability.md).
+
 ## Adding a game mode
 
 Modes are self-contained packages. One settings declaration generates the lobby form and the
@@ -84,7 +91,7 @@ open a pull request. See [docs/adding-a-map.md](docs/adding-a-map.md).
 2. ✅ Server-authoritative multiplayer (inputs → snapshots, interpolation, prediction)
 3. ✅ Mode registry + lobby system (password, mode selection, generated settings form, teams,
    chat); sandbox mode
-4. Lava Arena core: starting spells, knockback, death, rounds, shrinking platform, FFA
+4. ✅ Lava Arena core: starting spells, knockback, death, rounds, shrinking platform, FFA
 5. Teams: assignment, friendly fire options, team win conditions and scoring
 6. Economy: gold, shop, upgrades, match end
 7. Shop spells, one file each

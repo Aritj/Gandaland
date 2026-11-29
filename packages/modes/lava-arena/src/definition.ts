@@ -7,7 +7,9 @@ import {
   type GameModeDefinition,
   type SettingsOf,
 } from '@gandaland/engine';
+import { LAVA_ARENA_CONFIG, type LavaArenaConfig } from './config.js';
 import { LAVA_ARENA_MODE_ID, LAVA_MAPS } from './maps.js';
+import { LAVA_SPELLS } from './spells/index.js';
 
 export const LAVA_ARENA_MAX_PLAYERS = 8;
 
@@ -51,6 +53,26 @@ const fields = {
     ],
     visibleIf: isTeams,
   }),
+  rounds: field.int({
+    label: 'Rounds',
+    min: 1,
+    max: 30,
+    default: LAVA_ARENA_CONFIG.rounds.count,
+  }),
+  shrinkInterval: field.int({
+    label: 'Platform shrinks every',
+    help: 'Seconds between platform shrinks during a round.',
+    min: 5,
+    max: 60,
+    step: 5,
+    unit: 's',
+    default: LAVA_ARENA_CONFIG.platform.shrinkIntervalSeconds,
+  }),
+  knockbackGrowth: field.bool({
+    label: 'Knockback grows with damage taken',
+    help: 'The more damage a wizard has taken, the further they fly.',
+    default: LAVA_ARENA_CONFIG.physics.knockbackGrowth.enabled,
+  }),
 };
 
 export const lavaArenaSettings = defineSettings(fields, {
@@ -62,6 +84,22 @@ export const lavaArenaSettings = defineSettings(fields, {
 
 export type LavaArenaSettings = SettingsOf<typeof fields>;
 
+/** Apply lobby settings on top of the balance config. */
+export function configForSettings(
+  s: LavaArenaSettings,
+  base: LavaArenaConfig = LAVA_ARENA_CONFIG,
+): LavaArenaConfig {
+  return {
+    ...base,
+    platform: { ...base.platform, shrinkIntervalSeconds: s.shrinkInterval },
+    physics: {
+      ...base.physics,
+      knockbackGrowth: { ...base.physics.knockbackGrowth, enabled: s.knockbackGrowth },
+    },
+    rounds: { ...base.rounds, count: s.rounds },
+  };
+}
+
 /** Shared by the server and client entries. */
 export const lavaArenaDefinition: GameModeDefinition<LavaArenaSettings> = {
   id: LAVA_ARENA_MODE_ID,
@@ -71,6 +109,7 @@ export const lavaArenaDefinition: GameModeDefinition<LavaArenaSettings> = {
   minPlayers: 2,
   maxPlayers: LAVA_ARENA_MAX_PLAYERS,
   settings: lavaArenaSettings,
+  abilities: LAVA_SPELLS,
   teamConfig(s) {
     if (s.format === 'ffa') return ffaTeamConfig(FRIENDLY_FIRE.full);
     return teamsTeamConfig({

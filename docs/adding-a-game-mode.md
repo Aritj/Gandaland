@@ -4,10 +4,8 @@ A game mode is a self-contained package under `packages/modes/<id>/`. The engine
 the client and other modes don't change: you register the new mode in two lists and you're done.
 
 This guide walks through the real **Sandbox** mode (`packages/modes/sandbox`), the smallest
-complete example.
-
-> The `onCast` hook used below is temporary: milestone 4 introduces the engine's ability system
-> (`defineAbility`), and this guide will be updated then.
+complete example. For a full mode with rounds, scoring and a custom HUD, read Lava Arena
+(`packages/modes/lava-arena`). For abilities, see [adding-an-ability.md](adding-an-ability.md).
 
 ## 1. Create the package
 
@@ -72,6 +70,7 @@ export const sandboxDefinition: GameModeDefinition<SandboxSettings> = {
   minPlayers: 1,
   maxPlayers: 8,
   settings: sandboxSettings,
+  abilities: LAVA_SPELLS, // the client needs these for the ability bar and tooltips
   teamConfig: (s) =>
     s.format === 'ffa'
       ? ffaTeamConfig()
@@ -103,13 +102,17 @@ export class SandboxMatch implements MatchController {
     this.world = new World({
       map: SANDBOX_MAP,
       teams: new Teams(ctx.teams, ctx.friendlyFire),
+      abilities: LAVA_SPELLS, // which abilities exist in this world
       config: { seed: ctx.seed },
     });
     this.units = spawnPlayerUnits(this.world, ctx, () => ({ moveSpeed: 240 })); // teams grouped
+    for (const u of this.units.values()) {
+      STARTING_LOADOUT.forEach((id, slot) => this.world.abilities.grant(u, slot, id)); // Q, W, E
+    }
   }
 
   tick(dt: number) {
-    this.world.step(dt); // movement, collisions, hazards
+    this.world.step(dt); // movement, collisions, projectiles, hazards
     // ...your rules: respawns, timers, scoring, win conditions
   }
 
@@ -117,20 +120,25 @@ export class SandboxMatch implements MatchController {
     return null; // return a MatchResult to end the match and send everyone to the lobby
   }
 
-  controlledUnit(playerId) { ... }   // the unit move/stop commands go to
+  controlledUnit(playerId) { ... }   // the unit move/stop/cast commands go to
   players() { ... }                  // current roster (PlayerInfo[])
   onPlayerLeave(playerId) { ... }
   onModeMessage(playerId, name, payload) { ... }  // your own client→server messages
   serializeForPlayer(playerId) { ... }            // per-player state sent with each snapshot
-  onCast(playerId, slot, target) { ... }          // temporary, see note above
 }
 ```
+
+Casting is handled for you: the runner passes cast commands to `world.abilities`, which
+validates them and calls the ability's `onCast`.
 
 Rules of thumb:
 
 - Use the world's helpers (`dealDamage`, `applyKnockback`, `isEnemy`, `canAffect`): they apply
   friendly fire and kill credit for you.
-- Subscribe to `world.events` (`damage`, `knockback`, `death`) for scoring.
+- Subscribe to `world.events` (`damage`, `knockback`, `death`, `cast`, `effect`) for scoring.
+- For match flow, use the engine's `PhaseMachine` (Lava Arena: countdown → round → round end →
+  match end). Set `unit.frozen` to stop walking and casting during countdowns.
+- Return `standings` in your `MatchResult`: the lobby shows them after the match.
 - Validate `onModeMessage` payloads: they come from the network.
 
 ## 4. Entry points
@@ -147,10 +155,16 @@ export const sandboxClient: ClientGameMode<SandboxSettings> = {
   ...sandboxDefinition,
   registerRenderers(registry) {
     registry.register('dummy', unitRenderer); // renderKey → how entities are drawn
+    registerLavaRenderers(registry); // projectiles of the spells it uses
   },
-  // optional: controlHints, attach(ctx) for HUD widgets/keys, onModeMessage
+  registerEffects: registerLavaEffects, // effect kind → how it looks
+  // optional: controlHints, and attach(ctx) → { onState, onFrame, destroy } for a mode HUD
 };
 ```
+
+The ability bar, aiming, the kill feed and HP are generic, so you get them for free. `attach`
+receives your `serializeForPlayer` state each snapshot through `onState`, for timers,
+scoreboards and so on (see `lava-arena/src/client/hud.ts`).
 
 ## 5. Register the mode
 

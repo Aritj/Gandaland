@@ -1,4 +1,5 @@
 import {
+  snapshotAbilities,
   snapshotEntity,
   snapshotTerrain,
   type EntitySnapshot,
@@ -66,6 +67,8 @@ export class MatchRunner {
     const { events } = controller.world;
     events.on('damage', (e) => this.events.push({ type: 'damage', ...e }));
     events.on('death', (e) => this.events.push({ type: 'death', ...e }));
+    events.on('cast', (e) => this.events.push({ type: 'cast', ...e }));
+    events.on('effect', (e) => this.events.push({ type: 'effect', ...e }));
   }
 
   get playerCount(): number {
@@ -175,12 +178,12 @@ export class MatchRunner {
       const cmd = input.cmd;
       if (!cmd) continue;
       const unit = this.controller.controlledUnit(p.id);
-      if (cmd.type === 'cast') {
-        this.controller.onCast(p.id, cmd.slot, cmd.target);
-      } else if (unit?.alive) {
-        if (cmd.type === 'move') this.controller.world.commandMove(unit, { x: cmd.x, y: cmd.y });
-        else this.controller.world.commandStop(unit);
-      }
+      if (!unit?.alive) continue;
+      const { world } = this.controller;
+      // The ability system validates everything (cooldown, frozen, target, range).
+      if (cmd.type === 'cast') world.abilities.cast(unit, cmd.slot, cmd.target);
+      else if (cmd.type === 'move') world.commandMove(unit, { x: cmd.x, y: cmd.y });
+      else world.commandStop(unit);
     }
   }
 
@@ -193,11 +196,13 @@ export class MatchRunner {
       if (p.conn.bufferedAmount > MAX_BUFFERED_BYTES) continue;
       const terrainChanged = p.terrainVersion !== world.terrain.version;
       p.terrainVersion = world.terrain.version;
+      const unit = this.controller.controlledUnit(p.id);
       p.conn.send({
         type: 'snapshot',
         tick: world.tick,
         ack: p.ack,
-        you: this.controller.controlledUnit(p.id)?.id ?? null,
+        you: unit?.id ?? null,
+        abilities: unit ? snapshotAbilities(world, unit) : [],
         entities,
         ...(terrainChanged ? { terrain: snapshotTerrain(world.terrain) } : {}),
         events,

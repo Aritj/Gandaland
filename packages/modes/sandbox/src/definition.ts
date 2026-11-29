@@ -9,6 +9,7 @@ import {
   type MapDefinition,
   type SettingsOf,
 } from '@gandaland/engine';
+import { LAVA_SPELLS } from '@gandaland/mode-lava-arena';
 import meadow from '../maps/meadow.json';
 
 export const SANDBOX_MODE_ID = 'sandbox';
@@ -50,10 +51,12 @@ export const SANDBOX_MAX_PLAYERS = 8;
 export const sandboxDefinition: GameModeDefinition<SandboxSettings> = {
   id: SANDBOX_MODE_ID,
   name: 'Sandbox',
-  description: 'An open meadow with practice dummies. No rounds, no lava: try things out.',
+  description:
+    'An open meadow with practice dummies and the Lava Arena spells. No rounds, no lava: try things out.',
   minPlayers: 1,
   maxPlayers: SANDBOX_MAX_PLAYERS,
   settings: sandboxSettings,
+  abilities: LAVA_SPELLS,
   teamConfig(s) {
     if (s.format === 'ffa') return ffaTeamConfig(FRIENDLY_FIRE.full);
     return teamsTeamConfig({

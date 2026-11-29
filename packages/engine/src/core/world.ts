@@ -1,29 +1,37 @@
-import { add, scale, type Vec2 } from '../math/vec2.js';
+import { add, distance, lerp, scale, type Vec2 } from '../math/vec2.js';
 import { Rng } from '../math/rng.js';
 import { Terrain } from '../map/terrain.js';
 import type { MapDefinition } from '../map/map-schema.js';
 import { DEFAULT_MOTION, stepUnitMotion, type MotionConfig } from '../physics/movement.js';
 import {
+  circlesOverlap,
   clampToBounds,
   resolveUnitPair,
   resolveUnitVsCircle,
   resolveUnitVsShape,
+  sweptCircleHit,
 } from '../physics/collision.js';
 import { Teams, type FriendlyFireEffect } from '../teams/teams.js';
+import type { AbilityRegistry } from '../abilities/ability.js';
+import { AbilitySystem } from '../abilities/ability-system.js';
 import { EventBus } from './events.js';
 import {
   Layer,
   createUnit,
   isObstacle,
+  isProjectile,
   isUnit,
   layersInteract,
   type Entity,
   type EntityBase,
+  type HitResponse,
   type Obstacle,
+  type Projectile,
+  type ProjectileOptions,
   type Unit,
   type UnitOptions,
 } from './entity.js';
-import type { EntityId } from './ids.js';
+import type { EntityId, TeamId } from './ids.js';
 
 export interface WorldConfig {
   motion: MotionConfig;
@@ -74,16 +82,38 @@ export interface DeathEvent {
   cause: string;
 }
 
+export interface CastEvent {
+  casterId: EntityId;
+  abilityId: string;
+}
+
+/**
+ * A purely visual moment (explosion, shockwave ring, blink flash) for clients to render.
+ * `kind` is mode-defined; clients look it up in their effect registry.
+ */
+export interface EffectEvent {
+  kind: string;
+  pos: Vec2;
+  radius?: number;
+  dir?: Vec2;
+  to?: Vec2;
+  teamId?: TeamId | null;
+}
+
 export interface EngineEvents {
   damage: DamageEvent;
   knockback: KnockbackEvent;
   death: DeathEvent;
+  cast: CastEvent;
+  effect: EffectEvent;
 }
 
 export interface WorldOptions {
   map: MapDefinition;
   teams?: Teams;
   config?: Partial<WorldConfig>;
+  /** Abilities units in this world can own and cast. */
+  abilities?: AbilityRegistry;
 }
 
 export interface EffectOptions {
@@ -101,6 +131,7 @@ export class World {
   readonly events = new EventBus<EngineEvents>();
   readonly rng: Rng;
   readonly entities = new Map<EntityId, Entity>();
+  readonly abilities: AbilitySystem;
   time = 0;
   tick = 0;
   private nextId = 1;
@@ -111,6 +142,7 @@ export class World {
     this.terrain = new Terrain(opts.map);
     this.teams = opts.teams ?? new Teams();
     this.rng = new Rng(this.config.seed);
+    this.abilities = new AbilitySystem(this, opts.abilities);
     for (const o of opts.map.obstacles) {
       const obstacle: Obstacle = {
         id: this.nextId++,
@@ -158,6 +190,61 @@ export class World {
 
   *obstacles(): Iterable<Obstacle> {
     for (const e of this.entities.values()) if (isObstacle(e)) yield e;
+  }
+
+  *projectiles(): Iterable<Projectile> {
+    for (const e of this.entities.values()) if (isProjectile(e)) yield e;
+  }
+
+  spawnProjectile(opts: ProjectileOptions): Projectile {
+    const p: Projectile = {
+      id: this.nextId++,
+      kind: 'projectile',
+      renderKey: opts.renderKey,
+      pos: { ...opts.pos },
+      radius: opts.radius,
+      teamId: opts.teamId !== undefined ? opts.teamId : (opts.owner?.teamId ?? null),
+      layers: Layer.Projectile,
+      collidesWith: Layer.Unit | Layer.Obstacle | Layer.Projectile,
+      ownerId: opts.owner?.id ?? null,
+      abilityId: opts.abilityId ?? null,
+      vel: { ...opts.vel },
+      expiresAt: this.time + opts.lifetime,
+      hitIds: new Set(),
+      hooks: opts.hooks ?? {},
+    };
+    this.entities.set(p.id, p);
+    return p;
+  }
+
+  /** The unit that fired a projectile, if it still exists. */
+  projectileOwner(p: Projectile): Unit | undefined {
+    return p.ownerId === null ? undefined : this.getUnit(p.ownerId);
+  }
+
+  /** Remove every projectile (e.g. between rounds). */
+  clearProjectiles(): void {
+    for (const p of [...this.projectiles()]) this.entities.delete(p.id);
+  }
+
+  /** Living units whose bodies overlap a circle. */
+  unitsInRadius(center: Vec2, radius: number): Unit[] {
+    return [...this.units()].filter((u) => u.alive && distance(u.pos, center) <= radius + u.radius);
+  }
+
+  /** Instantly move a unit (clamped to the world); cancels its move order. */
+  teleport(unit: Unit, point: Vec2): void {
+    const r = unit.radius;
+    unit.pos = {
+      x: Math.min(Math.max(point.x, r), this.map.size.width - r),
+      y: Math.min(Math.max(point.y, r), this.map.size.height - r),
+    };
+    unit.moveTarget = null;
+  }
+
+  /** Announce a visual effect to clients (explosions, rings, flashes). */
+  emitEffect(effect: EffectEvent): void {
+    this.events.emit('effect', effect);
   }
 
   // ---- alliances --------------------------------------------------------------------------
@@ -253,6 +340,7 @@ export class World {
     unit.knockbackVel = { x: 0, y: 0 };
     unit.knockbackMul = 1;
     unit.recentAttackers.clear();
+    unit.lastSafeAt = this.time;
   }
 
   private recordAttacker(target: Unit, source: EntityBase | null): void {
@@ -261,11 +349,20 @@ export class World {
     }
   }
 
+  /**
+   * Who gets the kill: the most recent enemy attacker whose hit was within the credit window,
+   * or who knocked the victim off safe ground within the window and the victim never made it
+   * back (so a long, hopeless swim in lava still counts as their kill).
+   */
   private creditFor(unit: Unit): { killerId: EntityId | null; assistIds: EntityId[] } {
+    const window = this.config.killCreditWindow;
+    const stillSwimming = unit.lastSafeAt < this.time;
     let killerId: EntityId | null = null;
     let latest = -Infinity;
     for (const [id, t] of unit.recentAttackers) {
-      if (this.time - t <= this.config.killCreditWindow && t > latest) {
+      const recent = this.time - t <= window;
+      const sentIntoHazard = stillSwimming && unit.lastSafeAt >= t && unit.lastSafeAt - t <= window;
+      if ((recent || sentIntoHazard) && t > latest) {
         latest = t;
         killerId = id;
       }
@@ -286,17 +383,123 @@ export class World {
     }
 
     this.resolveCollisions(units);
+    this.stepProjectiles(dt);
 
     for (const u of units) {
       if (!u.alive || !this.config.hazards) continue;
       const t = this.terrain.sample(u.pos);
       if (t.type.damagePerSecond > 0) {
         this.dealDamage(u, t.type.damagePerSecond * dt, { cause: `hazard:${t.id}` });
+      } else {
+        u.lastSafeAt = this.time + dt; // safe through the end of this step
       }
     }
 
     this.time += dt;
     this.tick++;
+  }
+
+  // ---- projectiles --------------------------------------------------------------------------
+
+  private stepProjectiles(dt: number): void {
+    const { width, height } = this.map.size;
+    const starts = new Map<EntityId, Vec2>();
+    for (const p of [...this.projectiles()]) {
+      if (!this.entities.has(p.id)) continue; // destroyed earlier this tick
+      p.hooks.onUpdate?.(this, p, dt);
+      if (!this.entities.has(p.id)) continue;
+      const from = p.pos;
+      starts.set(p.id, from);
+      const to = add(from, scale(p.vel, dt));
+      if (this.sweepProjectile(p, from, to)) continue;
+      const r = p.radius;
+      if (to.x < -r || to.y < -r || to.x > width + r || to.y > height + r) {
+        this.entities.delete(p.id);
+      } else if (this.time + dt >= p.expiresAt) {
+        p.hooks.onExpire?.(this, p);
+        this.entities.delete(p.id);
+      }
+    }
+    this.collideProjectiles(starts);
+  }
+
+  /** Move a projectile along its path, resolving hits in order. Returns true if destroyed. */
+  private sweepProjectile(p: Projectile, from: Vec2, to: Vec2): boolean {
+    type Hit = { t: number; unit: Unit } | { t: number; obstacle: Obstacle | null };
+    const hits: Hit[] = [];
+    for (const u of this.units()) {
+      if (!u.alive || u.id === p.ownerId || p.hitIds.has(u.id) || !layersInteract(p, u)) continue;
+      // Allies are only hit when friendly fire says spells collide with them.
+      if (!this.isEnemy(p, u) && !this.canAffect(p, u, 'collide')) continue;
+      const t = sweptCircleHit(from, to, p.radius, u.pos, u.radius);
+      if (t !== null) hits.push({ t, unit: u });
+    }
+    for (const o of this.obstacles()) {
+      if (!o.blocksProjectiles) continue;
+      const t = sweptCircleHit(from, to, p.radius, o.pos, o.radius);
+      if (t !== null) hits.push({ t, obstacle: o });
+    }
+    const samples = 4;
+    for (let i = 1; i <= samples; i++) {
+      if (this.terrain.sample(lerp(from, to, i / samples)).type.blocksProjectiles) {
+        hits.push({ t: i / samples, obstacle: null });
+        break;
+      }
+    }
+    hits.sort((a, b) => a.t - b.t);
+
+    for (const hit of hits) {
+      p.pos = lerp(from, to, hit.t);
+      let response: HitResponse;
+      if ('unit' in hit) {
+        if (!hit.unit.alive) continue;
+        p.hitIds.add(hit.unit.id);
+        response = p.hooks.onHitUnit?.(this, p, hit.unit) ?? 'destroy';
+      } else {
+        response = p.hooks.onHitObstacle?.(this, p, hit.obstacle) ?? 'destroy';
+      }
+      if (response === 'destroy' || !this.entities.has(p.id)) {
+        this.entities.delete(p.id);
+        return true;
+      }
+    }
+    p.pos = to;
+    return false;
+  }
+
+  /**
+   * Projectile vs projectile, swept in the frame of one of them so two fast projectiles
+   * flying head-on can't pass through each other between ticks.
+   */
+  private collideProjectiles(starts: ReadonlyMap<EntityId, Vec2>): void {
+    const list = [...this.projectiles()];
+    const ORIGIN = { x: 0, y: 0 };
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i] as Projectile;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j] as Projectile;
+        if (!this.entities.has(a.id)) break;
+        if (!this.entities.has(b.id)) continue;
+        if (a.ownerId !== null && a.ownerId === b.ownerId) continue;
+        if (!this.isEnemy(a, b) && !this.canAffect(a, b, 'collide')) continue;
+        const a0 = starts.get(a.id) ?? a.pos;
+        const b0 = starts.get(b.id) ?? b.pos;
+        const touched =
+          circlesOverlap(a.pos, a.radius, b.pos, b.radius) ||
+          sweptCircleHit(
+            { x: a0.x - b0.x, y: a0.y - b0.y },
+            { x: a.pos.x - b.pos.x, y: a.pos.y - b.pos.y },
+            a.radius,
+            ORIGIN,
+            b.radius,
+          ) !== null;
+        if (!touched) continue;
+        const ra = a.hooks.onHitProjectile?.(this, a, b) ?? 'destroy';
+        const rb = b.hooks.onHitProjectile?.(this, b, a) ?? 'destroy';
+        if (ra === 'destroy') this.entities.delete(a.id);
+        if (rb === 'destroy') this.entities.delete(b.id);
+      }
+    }
   }
 
   private resolveCollisions(units: Unit[]): void {

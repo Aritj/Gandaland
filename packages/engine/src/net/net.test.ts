@@ -202,4 +202,5 @@ const baseUnit: UnitSnapshot = {
   speed: 200,
   mass: 1,
   kbm: 1,
+  fz: false,
 };

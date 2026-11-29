@@ -4,3 +4,5 @@ export * from './config.js';
 export * from './maps.js';
 export * from './world.js';
 export * from './definition.js';
+export * from './state.js';
+export * from './spells/index.js';

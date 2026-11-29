@@ -4,13 +4,18 @@ import type { WorldConfig } from '../core/world.js';
 import type { MapInput } from '../map/map-schema.js';
 import type { MatchResult } from '../mode/game-mode.js';
 import type { TeamDef } from '../teams/teams.js';
-import type { EntitySnapshot, GameEventSnapshot, TerrainSnapshot } from './snapshot.js';
+import type {
+  AbilitySlotSnapshot,
+  EntitySnapshot,
+  GameEventSnapshot,
+  TerrainSnapshot,
+} from './snapshot.js';
 
 /**
  * The one core protocol. Mode-specific messages travel inside the `modeMessage` envelope, so
  * modes never need to change this file. Bump PROTOCOL_VERSION on breaking changes.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export const NET_LIMITS = {
   maxMessageBytes: 4096,
@@ -227,6 +232,8 @@ export interface SnapshotMessage {
   ack: number;
   /** The unit this player controls, if any. */
   you: EntityId | null;
+  /** That unit's ability slots and cooldowns (for the ability bar). */
+  abilities: (AbilitySlotSnapshot | null)[];
   entities: EntitySnapshot[];
   /** Present only when the terrain changed since the last snapshot sent to this player. */
   terrain?: TerrainSnapshot;

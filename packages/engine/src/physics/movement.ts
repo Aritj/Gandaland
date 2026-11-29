@@ -33,7 +33,7 @@ export function stepUnitMotion(
   const kbSpeed = length(unit.knockbackVel);
   const control = cfg.knockbackControlLoss > 0 ? 1 / (1 + kbSpeed / cfg.knockbackControlLoss) : 1;
 
-  if (unit.alive && unit.moveTarget) {
+  if (unit.alive && !unit.frozen && unit.moveTarget) {
     const to = sub(unit.moveTarget, unit.pos);
     const dist = length(to);
     const maxStep = unit.moveSpeed * speedMultiplier * control * dt;

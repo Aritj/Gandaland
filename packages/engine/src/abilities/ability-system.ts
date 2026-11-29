@@ -1,0 +1,124 @@
+import type { AbilitySlot, Unit } from '../core/entity.js';
+import type { World } from '../core/world.js';
+import {
+  add,
+  angleOf,
+  distance,
+  isNearZero,
+  normalize,
+  scale,
+  sub,
+  fromAngle,
+} from '../math/vec2.js';
+import type { CastTarget } from '../net/protocol.js';
+import {
+  AbilityRegistry,
+  statsAt,
+  type AbilityDefinition,
+  type ResolvedTarget,
+} from './ability.js';
+
+export type CastFailure =
+  'dead' | 'frozen' | 'empty-slot' | 'unknown-ability' | 'cooldown' | 'invalid-target' | 'denied';
+
+/**
+ * Validates and executes casts: alive, not frozen, slot owned, cooldown ready, target valid
+ * and in range. Abilities themselves only implement `onCast`.
+ */
+export class AbilitySystem {
+  constructor(
+    private readonly world: World,
+    readonly registry: AbilityRegistry = new AbilityRegistry(),
+  ) {}
+
+  /** Put an ability in a unit's slot (replacing what was there). */
+  grant(unit: Unit, slot: number, abilityId: string, level = 1): void {
+    if (!this.registry.has(abilityId)) throw new Error(`Unknown ability "${abilityId}"`);
+    while (unit.abilities.length <= slot) unit.abilities.push(null);
+    unit.abilities[slot] = { abilityId, level, readyAt: 0 };
+  }
+
+  /** Make every ability ready immediately (e.g. at round start). */
+  resetCooldowns(unit: Unit): void {
+    for (const s of unit.abilities) if (s) s.readyAt = 0;
+  }
+
+  cooldownLeft(slot: AbilitySlot): number {
+    return Math.max(0, slot.readyAt - this.world.time);
+  }
+
+  definition(slot: AbilitySlot): AbilityDefinition | undefined {
+    return this.registry.get(slot.abilityId);
+  }
+
+  cast(unit: Unit, slotIndex: number, raw: CastTarget): CastFailure | null {
+    if (!unit.alive) return 'dead';
+    if (unit.frozen) return 'frozen';
+    const slot = unit.abilities[slotIndex];
+    if (!slot) return 'empty-slot';
+    const def = this.registry.get(slot.abilityId);
+    if (!def) return 'unknown-ability';
+    if (this.cooldownLeft(slot) > 0) return 'cooldown';
+
+    const stats = statsAt(def, slot.level);
+    const target = this.resolve(unit, def, raw, stats.range);
+    if (!target) return 'invalid-target';
+    const ctx = {
+      world: this.world,
+      caster: unit,
+      abilityId: def.id,
+      level: slot.level,
+      cause: `ability:${def.id}`,
+    };
+    if (def.canCast && !def.canCast(ctx, target, stats)) return 'denied';
+
+    // Face the target.
+    if (target.kind === 'direction') unit.facing = angleOf(target.dir);
+    else if (target.kind === 'point' && !isNearZero(sub(target.point, unit.pos))) {
+      unit.facing = angleOf(sub(target.point, unit.pos));
+    } else if (target.kind === 'unit') unit.facing = angleOf(sub(target.unit.pos, unit.pos));
+
+    slot.readyAt = this.world.time + stats.cooldown;
+    def.onCast(ctx, target, stats);
+    this.world.events.emit('cast', { casterId: unit.id, abilityId: def.id });
+    return null;
+  }
+
+  private resolve(
+    unit: Unit,
+    def: AbilityDefinition,
+    raw: CastTarget,
+    range: number | undefined,
+  ): ResolvedTarget | null {
+    const facingDir = fromAngle(unit.facing);
+    switch (def.targeting) {
+      case 'self':
+        return { kind: 'self' };
+      case 'direction': {
+        let dir = facingDir;
+        if (raw.kind === 'direction') dir = { x: raw.x, y: raw.y };
+        else if (raw.kind === 'point') dir = sub({ x: raw.x, y: raw.y }, unit.pos);
+        return { kind: 'direction', dir: isNearZero(dir) ? facingDir : normalize(dir) };
+      }
+      case 'point': {
+        let point = add(unit.pos, scale(facingDir, range ?? 0));
+        if (raw.kind === 'point') point = { x: raw.x, y: raw.y };
+        else if (raw.kind === 'direction') {
+          point = add(unit.pos, scale(normalize({ x: raw.x, y: raw.y }), range ?? 0));
+        }
+        if (range !== undefined && distance(point, unit.pos) > range) {
+          point = add(unit.pos, scale(normalize(sub(point, unit.pos)), range));
+        }
+        return { kind: 'point', point };
+      }
+      case 'unit': {
+        if (raw.kind !== 'unit') return null;
+        const target = this.world.getUnit(raw.id);
+        if (!target?.alive) return null;
+        if (range !== undefined && distance(target.pos, unit.pos) > range + target.radius)
+          return null;
+        return { kind: 'unit', unit: target };
+      }
+    }
+  }
+}

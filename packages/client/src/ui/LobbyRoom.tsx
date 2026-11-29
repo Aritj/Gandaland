@@ -87,13 +87,27 @@ export function LobbyRoom({ client, lobby }: { client: GameClient; lobby: LobbyI
           </div>
 
           {result && (
-            <p class="banner">
+            <div class="banner">
               {result.reason === 'ended-by-host'
                 ? 'The host ended the last match.'
                 : result.reason === 'abandoned'
                   ? 'The last match was abandoned.'
-                  : 'Match over.'}
-            </p>
+                  : 'Last match:'}
+              {result.standings && result.standings.length > 0 && (
+                <ol class="standings">
+                  {result.standings.map((s) => (
+                    <li key={s.teamId}>
+                      <span class="dot" style={{ background: toCss(s.color) }} />{' '}
+                      <span class={result.winnerTeamIds.includes(s.teamId) ? 'winner' : ''}>
+                        {s.name}
+                      </span>{' '}
+                      <span class="muted">{s.points} pts</span>
+                      {result.winnerTeamIds.includes(s.teamId) && ' 🏆'}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
           )}
 
           {lobby.format === 'teams' ? (

@@ -1,4 +1,6 @@
+import type { AbilityRegistry } from '../abilities/ability.js';
 import type { TeamId } from '../core/ids.js';
+import { Registry } from '../core/registry.js';
 import type { PlayerInfo } from '../net/protocol.js';
 import { FRIENDLY_FIRE, type FriendlyFirePolicy, type TeamDef } from '../teams/teams.js';
 import type { MatchController } from './match.js';
@@ -68,6 +70,8 @@ export interface GameModeDefinition<S> {
   readonly minPlayers: number;
   readonly maxPlayers: number;
   readonly settings: SettingsSpec<S>;
+  /** Abilities this mode uses (the client needs them for the ability bar and tooltips). */
+  readonly abilities?: AbilityRegistry;
   teamConfig(settings: S): TeamConfig;
   /** Short format label for lobby lists, e.g. "FFA" or "2v2". */
   formatLabel(settings: S): string;
@@ -82,10 +86,20 @@ export interface MatchContext {
   readonly seed: number;
 }
 
+/** One line of a final scoreboard, shown generically in the lobby after a match. */
+export interface Standing {
+  teamId: TeamId;
+  name: string;
+  color: number;
+  points: number;
+}
+
 export interface MatchResult {
   reason: 'finished' | 'ended-by-host' | 'abandoned';
   winnerTeamIds: TeamId[];
-  /** Mode-specific scoreboard etc. */
+  /** Final standings, best first (optional). */
+  standings?: Standing[];
+  /** Mode-specific extra data. */
   summary?: unknown;
 }
 
@@ -95,30 +109,7 @@ export interface ServerGameMode<S> extends GameModeDefinition<S> {
 }
 
 /** Lookup table of modes by id (one on the server, one on the client). */
-export class ModeRegistry<M extends { readonly id: string }> {
-  private readonly modes = new Map<string, M>();
-
-  constructor(modes: readonly M[]) {
-    for (const m of modes) {
-      if (this.modes.has(m.id)) throw new Error(`Duplicate mode id "${m.id}"`);
-      this.modes.set(m.id, m);
-    }
-  }
-
-  get(id: string): M | undefined {
-    return this.modes.get(id);
-  }
-
-  list(): M[] {
-    return [...this.modes.values()];
-  }
-
-  get default(): M {
-    const first = this.modes.values().next();
-    if (first.done) throw new Error('No modes registered');
-    return first.value;
-  }
-}
+export class ModeRegistry<M extends { readonly id: string }> extends Registry<M> {}
 
 /** Group match players by team, in team order (used for spawning). */
 export function playersByTeam(ctx: MatchContext): { team: TeamDef; players: PlayerInfo[] }[] {
