@@ -74,6 +74,23 @@ export function registerLavaEffects(registry: EffectRegistry): void {
         });
       },
     })
+    .register('shout', {
+      // Three quick rings, like a sound wave.
+      duration: 0.35,
+      draw(g, e, t) {
+        const radius = e.radius ?? 120;
+        for (let i = 0; i < 3; i++) {
+          const k = t - i * 0.12;
+          if (k <= 0) continue;
+          const r = radius * easeOut(Math.min(1, k / 0.76));
+          g.circle(e.pos.x, e.pos.y, r).stroke({ width: 3, color: 0xfde047, alpha: 1 - t });
+        }
+        g.circle(e.pos.x, e.pos.y, radius * easeOut(t)).fill({
+          color: 0xfacc15,
+          alpha: 0.1 * (1 - t),
+        });
+      },
+    })
     .register('blink', {
       duration: 0.4,
       draw(g, e, t) {

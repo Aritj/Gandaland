@@ -28,7 +28,7 @@ function arena(ff: FriendlyFirePolicy = FRIENDLY_FIRE.full) {
     { ...ff },
   );
   const world = createArenaWorld(getLavaMap('classic'), LAVA_ARENA_CONFIG, teams, 1);
-  /** A wizard with every spell: Q fireball, W blink, E shockwave. */
+  /** A wizard with every spell: Q fireball, W blink, E shout, R shockwave. */
   const wizard = (x: number, y: number, teamId: string) => {
     const u = spawnWizard(world, { pos: { x, y }, teamId });
     LAVA_SPELLS.list().forEach((s, slot) => world.abilities.grant(u, slot, s.id));
@@ -87,12 +87,24 @@ describe('spells', () => {
     const enemy = wizard(900, 800, 'blue');
     const ally = wizard(700, 800, 'red');
     const far = wizard(800, 1150, 'blue');
-    world.abilities.cast(me, 2, { kind: 'self' });
+    world.abilities.cast(me, 3, { kind: 'self' });
     expect(enemy.knockbackVel.x).toBeGreaterThan(400);
     expect(ally.knockbackVel).toEqual({ x: 0, y: 0 });
     expect(far.knockbackVel).toEqual({ x: 0, y: 0 });
     run(0.5);
     expect(enemy.pos.x).toBeGreaterThan(950);
+  });
+
+  it('Shout pushes away only enemies right next to the caster', () => {
+    const { world, wizard, effects } = arena();
+    const me = wizard(800, 800, 'red');
+    const close = wizard(860, 800, 'blue');
+    const out = wizard(800, 960, 'blue'); // 160 away: outside the 120 radius
+    expect(world.abilities.cast(me, 2, { kind: 'self' })).toBeNull();
+    expect(close.knockbackVel.x).toBeGreaterThan(400);
+    expect(close.hp).toBe(close.maxHp - 3);
+    expect(out.knockbackVel).toEqual({ x: 0, y: 0 });
+    expect(effects[0]).toMatchObject({ kind: 'shout', radius: 120 });
   });
 });
 
@@ -143,6 +155,7 @@ describe('LavaArenaMatch', () => {
 
   const spellIds = (u: { abilities: ({ abilityId: string; level: number } | null)[] }) =>
     u.abilities.map((s) => s && `${s.abilityId}:${s.level}`);
+  const STARTER = ['fireball:1', 'blink:1', 'shout:1'];
 
   /** Alice pushes Bob, then Bob dies (as if he fell in the lava): Alice gets the kill. */
   function aliceKillsBob(m: ReturnType<typeof setup>) {
@@ -150,11 +163,11 @@ describe('LavaArenaMatch', () => {
     m.match.world.kill(m.b, 'hazard:lava');
   }
 
-  it('starts with a frozen countdown, then a round with only Fireball and no gold', () => {
+  it('starts with a frozen countdown, then a round with the starting spells and no gold', () => {
     const m = setup();
     expect(m.state()).toMatchObject({ phase: 'countdown', round: 1, rounds: 2 });
     expect(m.a.frozen).toBe(true);
-    expect(spellIds(m.a)).toEqual(['fireball:1']);
+    expect(spellIds(m.a)).toEqual(STARTER);
     expect(m.gold('a')).toBe(0);
     m.run(COUNTDOWN);
     expect(m.state().phase).toBe('round');
@@ -215,31 +228,30 @@ describe('LavaArenaMatch', () => {
   it('buys spells into the next free slot and upgrades owned ones', () => {
     const m = setup();
     toShop(m); // Alice 19 gold, Bob 10
-    m.buy('a', 'blink', 1);
-    expect(spellIds(m.a)).toEqual(['fireball:1', 'blink:1']);
-    expect(m.gold('a')).toBe(9);
-    m.buy('a', 'blink', 1); // a doubled click: Blink is owned now, so it's ignored
-    expect(m.gold('a')).toBe(9);
+    m.buy('a', 'shockwave', 1);
+    expect(spellIds(m.a)).toEqual([...STARTER, 'shockwave:1']);
+    expect(m.gold('a')).toBe(7);
+    m.buy('a', 'shockwave', 1); // a doubled click: Shockwave is owned now, so it's ignored
+    expect(m.gold('a')).toBe(7);
     m.buy('a', 'fireball', 2);
-    expect(spellIds(m.a)).toEqual(['fireball:2', 'blink:1']);
-    expect(m.gold('a')).toBe(3);
-    m.buy('a', 'shockwave', 1); // costs 12
-    expect(spellIds(m.a)).toHaveLength(2);
-    expect(m.gold('a')).toBe(3);
+    expect(spellIds(m.a)).toEqual(['fireball:2', 'blink:1', 'shout:1', 'shockwave:1']);
+    expect(m.gold('a')).toBe(1);
+    m.buy('a', 'shout', 2); // costs 5
+    expect(m.gold('a')).toBe(1);
 
     m.buy('b', 'shockwave', 1); // 12 > 10
-    m.buy('b', 'blink', 1);
-    expect(spellIds(m.b)).toEqual(['fireball:1', 'blink:1']);
-    expect(m.gold('b')).toBe(0);
+    m.buy('b', 'blink', 2);
+    expect(spellIds(m.b)).toEqual(['fireball:1', 'blink:2', 'shout:1']);
+    expect(m.gold('b')).toBe(4);
   });
 
   it('keeps bought spells into the next round, ready to cast', () => {
     const m = setup();
     toShop(m);
-    m.buy('a', 'blink', 1);
+    m.buy('a', 'shockwave', 1);
     m.run(LAVA_ARENA_CONFIG.rounds.shopSeconds + COUNTDOWN);
     expect(m.state()).toMatchObject({ phase: 'round', round: 2 });
-    expect(m.match.world.abilities.cast(m.a, 1, { kind: 'point', x: 800, y: 800 })).toBeNull();
+    expect(m.match.world.abilities.cast(m.a, 3, { kind: 'self' })).toBeNull();
   });
 
   it('only sells during the shop and ignores malformed messages', () => {
@@ -248,19 +260,19 @@ describe('LavaArenaMatch', () => {
       economy: { ...LAVA_ARENA_CONFIG.economy, startingGold: 50 },
     };
     const m = setup({}, rich);
-    m.buy('a', 'blink', 1); // countdown
+    m.buy('a', 'shockwave', 1); // countdown
     m.run(COUNTDOWN);
-    m.buy('a', 'blink', 1); // round
-    expect(spellIds(m.a)).toEqual(['fireball:1']);
+    m.buy('a', 'shockwave', 1); // round
+    expect(spellIds(m.a)).toEqual(STARTER);
 
     aliceKillsBob(m);
     m.run(ROUND_END);
-    for (const payload of [null, 'blink', { ability: 5, toLevel: 1 }, { ability: 'blink' }]) {
+    for (const payload of [null, 'shockwave', { ability: 5, toLevel: 1 }, { ability: 'shout' }]) {
       m.match.onModeMessage('a', SHOP_MESSAGES.buy, payload);
     }
     m.buy('a', 'meteor', 1); // no such spell
-    m.match.onModeMessage('a', 'shop.steal', { ability: 'blink', toLevel: 1 });
-    expect(spellIds(m.a)).toEqual(['fireball:1']);
+    m.match.onModeMessage('a', 'shop.steal', { ability: 'shockwave', toLevel: 1 });
+    expect(spellIds(m.a)).toEqual(STARTER);
     expect(m.gold('a')).toBe(50 + 19);
   });
 

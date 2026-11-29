@@ -8,8 +8,8 @@ The first mode is **Lava Arena**: wizards on a shrinking platform surrounded by 
 enemies into the lava and be the last one standing.
 
 > **Status: milestone 5 of 8.** Lava Arena is playable: lobbies, rounds with a shrinking
-> platform, scoring, and gold after every round to spend in a shop between rounds (buy Blink
-> and Shockwave, upgrade everything). Next: more shop spells. See [Roadmap](#roadmap).
+> platform, scoring, and gold after every round to spend in a shop between rounds (buy
+> Shockwave, upgrade everything). Next: more shop spells. See [Roadmap](#roadmap).
 
 ## Quick start
 
@@ -33,7 +33,8 @@ cancel aiming, **S** to stop, hold **Tab** for the scoreboard, **F3** for networ
 Lava Arena scoring per round: 1 point per team you outlast, +1 for the last team standing, and
 +1 per kill. Knocking someone into the lava counts as your kill.
 
-Everyone starts with a short-range Fireball. After each round you get gold (10 for everyone,
+Everyone starts with a short-range Fireball (Q), Blink (W) and Shout (E, a small blast that
+pushes away anyone right next to you). After each round you get gold (10 for everyone,
 +2 per opponent you outlasted, +3 for the last one standing, +4 per kill) and a 20-second shop
 to buy new spells or upgrade the ones you have. The shop ends early once everyone clicks Ready.
 Shop time and gold per round are lobby settings.
