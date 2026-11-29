@@ -1,4 +1,11 @@
-import type { GameModeDefinition, PlayerId, PlayerInfo, TeamDef, Unit } from '@gandaland/engine';
+import type {
+  AbilitySlotSnapshot,
+  GameModeDefinition,
+  PlayerId,
+  PlayerInfo,
+  TeamDef,
+  Unit,
+} from '@gandaland/engine';
 import type { EffectRegistry } from '../render/effects.js';
 import type { RenderRegistry } from '../render/render-registry.js';
 
@@ -14,6 +21,10 @@ export interface ClientModeContext {
   players(): PlayerInfo[];
   /** The local player's unit as last seen (null if none). */
   localUnit(): Unit | null;
+  /** The local player's ability slots from the latest snapshot (index = hotkey slot). */
+  abilities(): readonly (AbilitySlotSnapshot | null)[];
+  /** Hotkey label per ability slot, e.g. ["Q", "W", ...]. */
+  readonly abilityKeys: readonly string[];
 }
 
 /** A running mode HUD. Created by `attach`, destroyed when the match view closes. */

@@ -221,6 +221,8 @@ export class OnlineGame {
         teams: () => this.teamDefs,
         players: () => [...this.players.values()],
         localUnit: () => this.localUnit(),
+        abilities: () => this.latest?.abilities ?? [],
+        abilityKeys: this.keys.map((k) => k.toUpperCase()),
       }) ?? null;
 
     app.ticker.add(this.onTick);
@@ -521,7 +523,7 @@ export class OnlineGame {
     const keys = this.keys.map((k) => k.toUpperCase());
     const hints: ControlHint[] = [
       { keys: ['Right-click'], text: 'move' },
-      { keys: [keys.slice(0, 3).join(' ')], text: 'aim spell, then left-click' },
+      { keys: [keys.join(' ')], text: 'aim spell, then left-click' },
       { keys: ['Esc'], text: 'cancel aim' },
       { keys: ['S'], text: 'stop' },
       ...(this.mode.controlHints ?? []),

@@ -140,6 +140,10 @@ Rules of thumb:
   match end). Set `unit.frozen` to stop walking and casting during countdowns.
 - Return `standings` in your `MatchResult`: the lobby shows them after the match.
 - Validate `onModeMessage` payloads: they come from the network.
+- For a shop, use the engine's `shopOffer` on both sides: the server to validate a purchase,
+  then `world.abilities.grant` / `upgrade`; the client HUD, with `ctx.abilities()`, to label
+  its buttons. Lava Arena's `shop.ts`, `match.ts` and `client/shop-panel.ts` are a complete
+  example.
 
 ## 4. Entry points
 

@@ -3,6 +3,7 @@ import {
   Teams,
   facingCenter,
   playerSpawnPoints,
+  shopOffer,
   spawnPlayerUnits,
   type DamageEvent,
   type DeathEvent,
@@ -21,15 +22,35 @@ import {
 import { LAVA_ARENA_CONFIG, type LavaArenaConfig } from './config.js';
 import { configForSettings, type LavaArenaSettings } from './definition.js';
 import { getLavaMap } from './maps.js';
-import { STARTING_LOADOUT } from './spells/index.js';
-import type { LavaModeState, LavaPhase, LavaPlayerStats, LavaRoundSummary } from './state.js';
+import { SHOP_MESSAGES, parseShopBuy, parseShopReady } from './shop.js';
+import { LAVA_SPELLS, STARTING_LOADOUT } from './spells/index.js';
+import type {
+  LavaIncome,
+  LavaModeState,
+  LavaPhase,
+  LavaPlayerStats,
+  LavaRoundSummary,
+  LavaWalletState,
+} from './state.js';
 import { createArenaWorld, shrinkPlatform } from './world.js';
+
+interface Wallet {
+  gold: number;
+  income: LavaIncome | null;
+}
+
+type SharedState = Omit<LavaModeState, 'you'>;
 
 /**
  * Lava Arena: a match is a series of rounds. Each round everyone respawns on a fresh platform,
  * the platform shrinks on a timer, and the last team standing wins. Points come from
  * outlasting teams, winning, and kills (see config.scoring). Most points after the last round
  * wins the match.
+ *
+ * Between rounds everyone is paid gold (config.economy) and gets a timed shop phase to buy new
+ * spells and upgrade the ones they have.
+ *
+ * Flow: countdown → round → roundEnd → shop → countdown → ... → roundEnd → matchEnd → over.
  */
 export class LavaArenaMatch implements MatchController {
   readonly world: World;
@@ -45,11 +66,13 @@ export class LavaArenaMatch implements MatchController {
   private shrinkTimer = 0;
   private readonly scores = new Map<TeamId, number>();
   private readonly stats = new Map<PlayerId, LavaPlayerStats>();
+  private readonly wallets = new Map<PlayerId, Wallet>();
+  private readonly shopReady = new Set<PlayerId>();
   /** Teams knocked out this round, in order. */
   private eliminated: TeamId[] = [];
-  private roundKills = new Map<TeamId, number>();
+  private roundKills = new Map<PlayerId, number>();
   private lastRound: LavaRoundSummary | null = null;
-  private cachedState: { tick: number; state: LavaModeState } | null = null;
+  private cachedState: { tick: number; state: SharedState } | null = null;
 
   constructor(
     ctx: MatchContext,
@@ -79,7 +102,10 @@ export class LavaArenaMatch implements MatchController {
       STARTING_LOADOUT.forEach((id, slot) => this.world.abilities.grant(unit, slot, id));
     }
     for (const t of ctx.teams) this.scores.set(t.id, 0);
-    for (const p of ctx.players) this.stats.set(p.id, { id: p.id, kills: 0, deaths: 0, damage: 0 });
+    for (const p of ctx.players) {
+      this.stats.set(p.id, { id: p.id, kills: 0, deaths: 0, damage: 0 });
+      this.wallets.set(p.id, { gold: config.economy.startingGold, income: null });
+    }
 
     this.world.events.on('death', (e) => this.onDeath(e));
     this.world.events.on('damage', (e) => this.onDamage(e));
@@ -105,7 +131,15 @@ export class LavaArenaMatch implements MatchController {
         roundEnd: {
           duration: r.roundEndSeconds,
           onEnter: () => this.endRound(),
-          next: () => (this.round >= r.count ? 'matchEnd' : 'countdown'),
+          next: () => (this.round >= r.count ? 'matchEnd' : 'shop'),
+        },
+        shop: {
+          duration: r.shopSeconds,
+          onExit: () => this.shopReady.clear(),
+          onTick: () => {
+            if (this.roster.every((p) => this.shopReady.has(p.id))) this.phases.go('countdown');
+          },
+          next: () => 'countdown',
         },
         matchEnd: {
           duration: r.matchEndSeconds,
@@ -129,6 +163,7 @@ export class LavaArenaMatch implements MatchController {
     const unit = this.units.get(playerId);
     const i = this.roster.findIndex((p) => p.id === playerId);
     if (i >= 0) this.roster.splice(i, 1);
+    this.shopReady.delete(playerId);
     if (!unit) return;
     this.world.remove(unit.id);
     this.units.delete(playerId);
@@ -139,8 +174,16 @@ export class LavaArenaMatch implements MatchController {
     return this.units.get(playerId);
   }
 
-  onModeMessage(): void {
-    // No mode messages yet (the shop arrives in milestone 6).
+  onModeMessage(playerId: PlayerId, name: string, payload: unknown): void {
+    if (this.phases.current !== 'shop') return;
+    if (name === SHOP_MESSAGES.buy) {
+      const msg = parseShopBuy(payload);
+      if (msg) this.buy(playerId, msg.ability, msg.toLevel);
+    } else if (name === SHOP_MESSAGES.ready) {
+      const msg = parseShopReady(payload);
+      if (msg?.ready) this.shopReady.add(playerId);
+      else if (msg) this.shopReady.delete(playerId);
+    }
   }
 
   tick(dt: number): void {
@@ -153,24 +196,8 @@ export class LavaArenaMatch implements MatchController {
     this.phases.tick(dt);
   }
 
-  serializeForPlayer(): LavaModeState {
-    if (this.cachedState?.tick === this.world.tick) return this.cachedState.state;
-    const phase = this.phases.current;
-    const state: LavaModeState = {
-      phase,
-      timeLeft: this.phases.timeLeft,
-      round: this.round,
-      rounds: this.config.rounds.count,
-      shrinkIn:
-        phase === 'round'
-          ? Math.max(0, this.config.platform.shrinkIntervalSeconds - this.shrinkTimer)
-          : null,
-      scores: this.teamDefs.map((t) => ({ teamId: t.id, points: this.scores.get(t.id) ?? 0 })),
-      stats: [...this.stats.values()].map((s) => ({ ...s, damage: Math.round(s.damage) })),
-      lastRound: this.lastRound,
-    };
-    this.cachedState = { tick: this.world.tick, state };
-    return state;
+  serializeForPlayer(playerId: PlayerId): LavaModeState {
+    return { ...this.sharedState(), you: this.walletState(playerId) };
   }
 
   result(): MatchResult | null {
@@ -191,6 +218,53 @@ export class LavaArenaMatch implements MatchController {
       standings,
       summary: { stats: [...this.stats.values()] },
     };
+  }
+
+  // ---- state ---------------------------------------------------------------------------------
+
+  /** The part of the state that's the same for everyone (built once per tick). */
+  private sharedState(): SharedState {
+    if (this.cachedState?.tick === this.world.tick) return this.cachedState.state;
+    const phase = this.phases.current;
+    const state: SharedState = {
+      phase,
+      timeLeft: this.phases.timeLeft,
+      round: this.round,
+      rounds: this.config.rounds.count,
+      shrinkIn:
+        phase === 'round'
+          ? Math.max(0, this.config.platform.shrinkIntervalSeconds - this.shrinkTimer)
+          : null,
+      scores: this.teamDefs.map((t) => ({ teamId: t.id, points: this.scores.get(t.id) ?? 0 })),
+      stats: [...this.stats.values()].map((s) => ({ ...s, damage: Math.round(s.damage) })),
+      lastRound: this.lastRound,
+      maxSpells: this.config.economy.maxSpells,
+      shopReady: [...this.shopReady],
+    };
+    this.cachedState = { tick: this.world.tick, state };
+    return state;
+  }
+
+  private walletState(playerId: PlayerId): LavaWalletState | null {
+    const w = this.wallets.get(playerId);
+    if (!w) return null;
+    return { gold: w.gold, income: w.income, ready: this.shopReady.has(playerId) };
+  }
+
+  // ---- shop ----------------------------------------------------------------------------------
+
+  /** Buy a spell or upgrade it. Silently ignores anything the shop wouldn't offer. */
+  private buy(playerId: PlayerId, abilityId: string, toLevel: number): void {
+    const unit = this.units.get(playerId);
+    const wallet = this.wallets.get(playerId);
+    const def = LAVA_SPELLS.get(abilityId);
+    if (!unit || !wallet || !def) return;
+    const offer = shopOffer(def, unit.abilities, wallet.gold, this.config.economy.maxSpells);
+    if (offer.kind !== 'buy' && offer.kind !== 'upgrade') return;
+    if (!offer.affordable || offer.toLevel !== toLevel) return;
+    if (offer.kind === 'buy') this.world.abilities.grant(unit, offer.slot, def.id);
+    else this.world.abilities.upgrade(unit, offer.slot);
+    wallet.gold -= offer.cost;
   }
 
   // ---- rounds --------------------------------------------------------------------------------
@@ -240,23 +314,52 @@ export class LavaArenaMatch implements MatchController {
       if (!survivors.includes(t)) placements.push([t]);
     }
 
-    // Each team scores for every team placed below it.
-    const s = this.config.scoring;
-    const pointsGained: Record<TeamId, number> = {};
+    // How many teams each team outlasted (placed below it).
+    const outlasted = new Map<TeamId, number>();
     let below = placements.reduce((n, group) => n + group.length, 0);
     for (const group of placements) {
       below -= group.length;
-      for (const teamId of group) pointsGained[teamId] = below * s.perTeamOutlasted;
+      for (const teamId of group) outlasted.set(teamId, below);
     }
     const winnerTeamId = survivors.length === 1 ? (survivors[0] ?? null) : null;
-    if (winnerTeamId) pointsGained[winnerTeamId] = (pointsGained[winnerTeamId] ?? 0) + s.winBonus;
-    for (const [teamId, kills] of this.roundKills) {
-      pointsGained[teamId] = (pointsGained[teamId] ?? 0) + kills * s.kill;
+
+    // Points: each team scores for every team placed below it, the winner and kills add more.
+    const s = this.config.scoring;
+    const pointsGained: Record<TeamId, number> = {};
+    const addPoints = (teamId: TeamId, pts: number): void => {
+      pointsGained[teamId] = (pointsGained[teamId] ?? 0) + pts;
+    };
+    for (const [teamId, n] of outlasted) addPoints(teamId, n * s.perTeamOutlasted);
+    if (winnerTeamId) addPoints(winnerTeamId, s.winBonus);
+    for (const [playerId, kills] of this.roundKills) {
+      const teamId = this.roster.find((p) => p.id === playerId)?.teamId;
+      if (teamId) addPoints(teamId, kills * s.kill);
     }
     for (const [teamId, pts] of Object.entries(pointsGained)) {
       this.scores.set(teamId, (this.scores.get(teamId) ?? 0) + pts);
     }
     this.lastRound = { round: this.round, placements, pointsGained, winnerTeamId };
+    this.payRound(outlasted, winnerTeamId);
+  }
+
+  /** Gold for every player still in the match, itemized so the shop can show why. */
+  private payRound(outlasted: Map<TeamId, number>, winnerTeamId: TeamId | null): void {
+    const e = this.config.economy;
+    for (const p of this.roster) {
+      const wallet = this.wallets.get(p.id);
+      if (!wallet) continue;
+      const n = p.teamId ? (outlasted.get(p.teamId) ?? 0) : 0;
+      const kills = this.roundKills.get(p.id) ?? 0;
+      const parts = [
+        { label: 'Round income', amount: e.roundIncome },
+        { label: `Outlasted ${n} ${n === 1 ? 'rival' : 'rivals'}`, amount: n * e.perTeamOutlasted },
+        { label: 'Last one standing', amount: winnerTeamId === p.teamId ? e.winBonus : 0 },
+        { label: kills === 1 ? '1 kill' : `${kills} kills`, amount: kills * e.perKill },
+      ].filter((part) => part.amount > 0);
+      const total = parts.reduce((sum, part) => sum + part.amount, 0);
+      wallet.gold += total;
+      wallet.income = { round: this.round, total, parts };
+    }
   }
 
   private onDeath(e: DeathEvent): void {
@@ -266,10 +369,10 @@ export class LavaArenaMatch implements MatchController {
     const vs = this.stats.get(victim.playerId);
     if (vs) vs.deaths++;
     const killer = e.killerId !== null ? this.world.getUnit(e.killerId) : undefined;
-    if (killer?.playerId && killer.teamId && this.world.isEnemy(killer, victim)) {
+    if (killer?.playerId && this.world.isEnemy(killer, victim)) {
       const ks = this.stats.get(killer.playerId);
       if (ks) ks.kills++;
-      this.roundKills.set(killer.teamId, (this.roundKills.get(killer.teamId) ?? 0) + 1);
+      this.roundKills.set(killer.playerId, (this.roundKills.get(killer.playerId) ?? 0) + 1);
     }
     this.checkElimination(victim.teamId);
   }

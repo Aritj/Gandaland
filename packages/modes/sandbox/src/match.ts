@@ -11,7 +11,7 @@ import {
   type Unit,
   type Vec2,
 } from '@gandaland/engine';
-import { LAVA_SPELLS, STARTING_LOADOUT } from '@gandaland/mode-lava-arena';
+import { LAVA_SPELLS } from '@gandaland/mode-lava-arena';
 import { SANDBOX_MAP, type SandboxSettings } from './definition.js';
 
 const DUMMY_TEAM = 'dummies';
@@ -23,8 +23,9 @@ export interface SandboxState {
 }
 
 /**
- * No rounds, no hazards: a playground for trying abilities. Players get the Lava Arena
- * starting spells; players and dummies respawn forever until the host ends the match.
+ * No rounds, no hazards: a playground for trying abilities. Players get every Lava Arena
+ * spell at the lobby's spell level; players and dummies respawn forever until the host ends
+ * the match.
  */
 export class SandboxMatch implements MatchController {
   readonly world: World;
@@ -47,7 +48,10 @@ export class SandboxMatch implements MatchController {
     this.units = spawnPlayerUnits(this.world, ctx, () => ({ moveSpeed: 240 }));
     for (const u of this.units.values()) {
       this.home.set(u, { ...u.pos });
-      STARTING_LOADOUT.forEach((id, slot) => this.world.abilities.grant(u, slot, id));
+      LAVA_SPELLS.list().forEach((spell, slot) => {
+        const level = Math.min(settings.spellLevel, spell.levels.length);
+        this.world.abilities.grant(u, slot, spell.id, level);
+      });
     }
 
     // Dummies stand in a loose circle around the middle.

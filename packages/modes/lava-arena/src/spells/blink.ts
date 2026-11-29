@@ -12,8 +12,8 @@ export const blink = defineAbility<BlinkStats>({
   icon: '✨',
   color: 0xa78bfa,
   targeting: 'point',
-  cost: 0,
-  upgradeCosts: [4, 5, 6, 7],
+  cost: 10,
+  upgradeCosts: [6, 8, 10, 12],
   levels: [
     { cooldown: 9, range: 360 },
     { cooldown: 8.5, range: 390 },

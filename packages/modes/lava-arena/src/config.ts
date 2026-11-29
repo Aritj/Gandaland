@@ -31,6 +31,8 @@ export interface LavaArenaConfig {
     /** A round that runs this long ends in a draw among the survivors. */
     timeLimitSeconds: number;
     roundEndSeconds: number;
+    /** Shopping time between rounds (ends early once everyone is ready). */
+    shopSeconds: number;
     matchEndSeconds: number;
   };
   /**
@@ -38,6 +40,20 @@ export interface LavaArenaConfig {
    * `winBonus` on top, and every kill is worth `kill`.
    */
   scoring: { perTeamOutlasted: number; winBonus: number; kill: number };
+  /**
+   * Gold, paid to every player after each round: `roundIncome` for everyone, plus
+   * `perTeamOutlasted` for each team that went out before yours, `winBonus` for the last one
+   * standing, and `perKill` for each of your kills. Spell prices are in each spell's file.
+   */
+  economy: {
+    startingGold: number;
+    roundIncome: number;
+    perTeamOutlasted: number;
+    winBonus: number;
+    perKill: number;
+    /** Spell slots (hotkeys Q W E R D F). */
+    maxSpells: number;
+  };
 }
 
 export const LAVA_ARENA_CONFIG: LavaArenaConfig = {
@@ -60,8 +76,17 @@ export const LAVA_ARENA_CONFIG: LavaArenaConfig = {
     count: 10,
     countdownSeconds: 3,
     timeLimitSeconds: 180,
-    roundEndSeconds: 5,
+    roundEndSeconds: 4,
+    shopSeconds: 20,
     matchEndSeconds: 10,
   },
   scoring: { perTeamOutlasted: 1, winBonus: 1, kill: 1 },
+  economy: {
+    startingGold: 0,
+    roundIncome: 10,
+    perTeamOutlasted: 2,
+    winBonus: 3,
+    perKill: 4,
+    maxSpells: 6,
+  },
 };

@@ -31,8 +31,8 @@ and other modes are not touched.
   `dealDamage` and `applyKnockback`, so abilities never check it themselves.
 - **Kill credit**: units remember recent enemy attackers. A lava death within the credit
   window counts as a kill for the last attacker, and earlier attackers get assists.
-- **Events**: `damage`, `knockback`, `death` (more come with abilities). Scoring, gold,
-  sounds and effects subscribe to them.
+- **Events**: `damage`, `knockback`, `death`, `cast` and `effect`. Scoring, gold, sounds and
+  effects subscribe to them.
 
 ## Maps
 
@@ -126,3 +126,15 @@ client's `OnlineGame`.
   line with range circle → left-click, optional quick cast) and the effect layer live in
   `client-kit` and `OnlineGame`. A mode's `attach()` returns a `ModeHud` that receives the mode
   state from each snapshot.
+
+## Economy and shops
+
+- **Shop pricing** (`engine/src/abilities/shop.ts`): `shopOffer(ability, loadout, gold,
+maxSlots)` says what buying an ability would do: buy into the first free slot, upgrade to the
+  next level, or nothing (max level, no free slot), with the price and whether it's affordable.
+  The server validates purchases with it and the client labels its buttons with it, so they
+  always agree. `world.abilities.grant` / `upgrade` apply the result.
+- **Gold is the mode's business.** Lava Arena keeps a wallet per player, pays itemized income at
+  each round end (`config.economy`), and opens a timed `shop` phase between rounds. Purchases are
+  mode messages (`shop.buy { ability, toLevel }`, `shop.ready { ready }`); `toLevel` makes a
+  doubled click harmless. Each player's gold travels only in their own mode state.

@@ -867,6 +867,197 @@ input[type='checkbox'] {
   border-radius: 50%;
 }
 
+.gold {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #fde68a;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.coin {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fef08a, #eab308 55%, #a16207);
+  box-shadow: inset 0 0 0 1px rgba(120, 53, 15, 0.6);
+  flex: none;
+}
+
+.lava-center .earned {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+/* ---------- Lava Arena shop ---------- */
+
+.lava-shop {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -52%);
+  width: min(860px, calc(100vw - 32px));
+  max-height: calc(100vh - 170px);
+  overflow-y: auto;
+  padding: 16px 20px;
+  background: rgba(14, 9, 8, 0.93);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+}
+
+.lava-shop.pending .item-buy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.shop-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.shop-head h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.shop-timer {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-wallet {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 10px 0 14px;
+}
+
+.shop-wallet .gold.big {
+  font-size: 26px;
+}
+
+.shop-income {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.shop-income b {
+  color: #fde68a;
+}
+
+.shop-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.shop-item {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  border: 1px solid #44403c;
+  border-left: 3px solid var(--accent, #57534e);
+  border-radius: 8px;
+  background: rgba(41, 37, 36, 0.6);
+}
+
+.shop-item .item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shop-item .item-icon {
+  font-size: 22px;
+}
+
+.shop-item .item-name {
+  font-size: 16px;
+}
+
+.shop-item .item-tag {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.shop-item .item-tag.new {
+  color: #86efac;
+  font-weight: 600;
+}
+
+.shop-item .item-tag kbd {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 4px;
+  border: 1px solid #57534e;
+  border-radius: 3px;
+  text-align: center;
+  font-family: inherit;
+  background: #292524;
+  color: #e7e5e4;
+}
+
+.shop-item .item-desc {
+  margin: 6px 0;
+  font-size: 13px;
+  color: #d6d3d1;
+}
+
+.shop-item .item-stats {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.shop-item .item-stats .up {
+  color: #86efac;
+}
+
+.shop-item .item-buy {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.shop-item .item-buy .price {
+  color: inherit;
+}
+
+.shop-item .item-buy:not(:disabled) {
+  border-color: #ca8a04;
+}
+
+.shop-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.shop-foot button {
+  min-width: 120px;
+}
+
 .standings {
   margin: 6px 0 0;
   padding-left: 22px;

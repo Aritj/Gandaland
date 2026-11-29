@@ -23,8 +23,8 @@ export const shockwave = defineAbility<ShockwaveStats>({
   icon: '💥',
   color: 0x38bdf8,
   targeting: 'self',
-  cost: 0,
-  upgradeCosts: [4, 5, 6, 7],
+  cost: 12,
+  upgradeCosts: [6, 8, 10, 12],
   levels: [
     { cooldown: 11, radius: 200, knockback: 760, damage: 5 },
     { cooldown: 10.5, radius: 215, knockback: 820, damage: 6 },

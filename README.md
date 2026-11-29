@@ -7,9 +7,9 @@ password-protected lobby, pick a game mode and its settings (FFA or teams), and 
 The first mode is **Lava Arena**: wizards on a shrinking platform surrounded by lava. Knock your
 enemies into the lava and be the last one standing.
 
-> **Status: milestone 4 of 8.** Lava Arena is playable: lobbies, Fireball / Blink / Shockwave,
-> rounds with a shrinking platform, scoring and a final scoreboard. Next: team scoring polish,
-> then gold, the shop and more spells. See [Roadmap](#roadmap).
+> **Status: milestone 5 of 8.** Lava Arena is playable: lobbies, rounds with a shrinking
+> platform, scoring, and gold after every round to spend in a shop between rounds (buy Blink
+> and Shockwave, upgrade everything). Next: more shop spells. See [Roadmap](#roadmap).
 
 ## Quick start
 
@@ -32,6 +32,11 @@ cancel aiming, **S** to stop, hold **Tab** for the scoreboard, **F3** for networ
 
 Lava Arena scoring per round: 1 point per team you outlast, +1 for the last team standing, and
 +1 per kill. Knocking someone into the lava counts as your kill.
+
+Everyone starts with a short-range Fireball. After each round you get gold (10 for everyone,
++2 per opponent you outlasted, +3 for the last one standing, +4 per kill) and a 20-second shop
+to buy new spells or upgrade the ones you have. The shop ends early once everyone clicks Ready.
+Shop time and gold per round are lobby settings.
 
 ## Running it for real (one process, one port)
 
@@ -92,10 +97,11 @@ open a pull request. See [docs/adding-a-map.md](docs/adding-a-map.md).
 3. ✅ Mode registry + lobby system (password, mode selection, generated settings form, teams,
    chat); sandbox mode
 4. ✅ Lava Arena core: starting spells, knockback, death, rounds, shrinking platform, FFA
-5. Teams: assignment, friendly fire options, team win conditions and scoring
-6. Economy: gold, shop, upgrades, match end
-7. Shop spells, one file each
-8. Polish: effects, HUD, spectator, reconnect, bots, Docker, hosting guide
+5. ✅ Economy: gold after each round, a timed shop between rounds, buying and upgrading spells
+6. Shop spells, one file each
+7. Polish: effects, HUD, spectator, reconnect, bots, Docker, hosting guide
+8. Teams polish, once free-for-all feels right: in-game team chat, ally visuals, gold sharing
+   (team lobbies, friendly fire and team scoring already work)
 
 ## License
 

@@ -14,6 +14,7 @@ export * from './physics/movement.js';
 export * from './physics/collision.js';
 export * from './abilities/ability.js';
 export * from './abilities/ability-system.js';
+export * from './abilities/shop.js';
 export * from './net/protocol.js';
 export * from './net/snapshot.js';
 export * from './net/interpolation.js';

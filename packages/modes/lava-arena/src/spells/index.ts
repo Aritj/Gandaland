@@ -5,8 +5,11 @@ import { shockwave } from './shockwave.js';
 
 export { blink, fireball, shockwave };
 
-/** Every Lava Arena spell. Shop spells are added here as they're written. */
+/**
+ * Every Lava Arena spell, in shop order. Everything here is for sale between rounds at its
+ * `cost`, and upgrades at its `upgradeCosts`.
+ */
 export const LAVA_SPELLS = new AbilityRegistry([fireball, blink, shockwave]);
 
-/** Spells every wizard starts with, by hotkey slot (0 = Q, 1 = W, 2 = E). */
-export const STARTING_LOADOUT: readonly string[] = [fireball.id, blink.id, shockwave.id];
+/** Spells every wizard starts with, by hotkey slot (0 = Q, 1 = W, ...). The rest are bought. */
+export const STARTING_LOADOUT: readonly string[] = [fireball.id];

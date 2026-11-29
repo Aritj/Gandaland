@@ -15,6 +15,8 @@ import meadow from '../maps/meadow.json';
 export const SANDBOX_MODE_ID = 'sandbox';
 export const SANDBOX_MAP: MapDefinition = parseMap(meadow);
 
+const MAX_SPELL_LEVEL = Math.max(...LAVA_SPELLS.list().map((s) => s.levels.length));
+
 const fields = {
   dummies: field.int({
     label: 'Practice dummies',
@@ -22,6 +24,13 @@ const fields = {
     min: 0,
     max: 8,
     default: 3,
+  }),
+  spellLevel: field.int({
+    label: 'Spell level',
+    help: 'Everyone gets every Lava Arena spell at this level, to try out upgrades.',
+    min: 1,
+    max: MAX_SPELL_LEVEL,
+    default: 1,
   }),
   format: field.select({
     label: 'Format',

@@ -38,6 +38,15 @@ export class AbilitySystem {
     unit.abilities[slot] = { abilityId, level, readyAt: 0 };
   }
 
+  /** Raise a slot's ability one level. False if the slot is empty or already at max level. */
+  upgrade(unit: Unit, slot: number): boolean {
+    const s = unit.abilities[slot];
+    const def = s ? this.registry.get(s.abilityId) : undefined;
+    if (!s || !def || s.level >= def.levels.length) return false;
+    s.level++;
+    return true;
+  }
+
   /** Make every ability ready immediately (e.g. at round start). */
   resetCooldowns(unit: Unit): void {
     for (const s of unit.abilities) if (s) s.readyAt = 0;

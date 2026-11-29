@@ -1,19 +1,8 @@
 import type { ClientModeContext, ModeHud } from '@gandaland/client-kit';
 import type { TeamId } from '@gandaland/engine';
 import type { LavaModeState } from '../state.js';
-
-const css = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (className) e.className = className;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
+import { css, el, goldAmount } from './dom.js';
+import { ShopPanel } from './shop-panel.js';
 
 const fmt = (secs: number): string => {
   const s = Math.max(0, Math.ceil(secs));
@@ -25,17 +14,23 @@ function isLavaState(v: unknown): v is LavaModeState {
 }
 
 /**
- * Lava Arena HUD: round/timer bar, countdown, round results, final scores and a scoreboard
- * while Tab is held. Built with DOM APIs and textContent only (names are user input).
+ * Lava Arena HUD: round/timer/gold bar, countdown, round results, the shop between rounds,
+ * final scores and a scoreboard while Tab is held. Built with DOM APIs and textContent only
+ * (names are user input).
  */
 export function createLavaHud(ctx: ClientModeContext): ModeHud {
   const root = el('div', 'lava-hud');
   const top = el('div', 'lava-top');
+  const topText = el('span');
+  const topGold = el('span');
+  top.append(topText, topGold);
   const center = el('div', 'lava-center');
+  const shop = new ShopPanel(ctx);
   const board = el('div', 'lava-board');
   board.hidden = true;
-  root.append(top, center, board);
+  root.append(top, center, shop.root, board);
   ctx.hud.appendChild(root);
+  let shownGold: number | null = null;
 
   let state: LavaModeState | null = null;
   let stateAge = 0;
@@ -107,14 +102,22 @@ export function createLavaHud(ctx: ClientModeContext): ModeHud {
     if (s.phase === 'round' && s.shrinkIn !== null) {
       parts.push(`Platform shrinks in ${Math.ceil(Math.max(0, s.shrinkIn - stateAge))}s`);
     }
-    top.textContent = parts.join('  ·  ');
+    if (s.phase === 'shop') parts.push('Shopping');
+    topText.textContent = parts.join('  ·  ') + (s.you ? '  ·  ' : '');
+    const gold = s.you?.gold ?? null;
+    if (gold !== shownGold) {
+      shownGold = gold;
+      topGold.replaceChildren(...(gold !== null ? [goldAmount(gold)] : []));
+    }
+
+    shop.update(s, left);
 
     // Center (rebuilt only when its content changes)
     const me = ctx.localUnit();
     let key = s.phase;
     if (s.phase === 'countdown') key += Math.ceil(left ?? 0);
     if (s.phase === 'round') key += me && !me.alive ? 'dead' : '';
-    if (s.phase === 'roundEnd') key += s.lastRound?.round ?? 0;
+    if (s.phase === 'roundEnd') key += `${s.lastRound?.round ?? 0}:${s.you?.income?.total}`;
     if (s.phase === 'matchEnd') key += JSON.stringify(s.scores);
     if (key !== lastKey) {
       lastKey = key;
@@ -151,6 +154,13 @@ export function createLavaHud(ctx: ClientModeContext): ModeHud {
           list.append(li);
         }
         center.append(list);
+        const income = s.you?.income;
+        if (income && income.round === lr.round) {
+          const earned = el('div', 'sub earned', 'You earned ');
+          earned.append(goldAmount(income.total));
+          if (lr.round < s.rounds) earned.append('  ·  shop opens next');
+          center.append(earned);
+        }
       } else if (s.phase === 'matchEnd' || s.phase === 'over') {
         const best = Math.max(...s.scores.map((x) => x.points));
         const winners = s.scores.filter((x) => x.points === best).map((x) => teamName(x.teamId));
@@ -183,6 +193,7 @@ export function createLavaHud(ctx: ClientModeContext): ModeHud {
     destroy() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKey);
+      shop.destroy();
       root.remove();
     },
   };

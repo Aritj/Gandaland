@@ -24,10 +24,10 @@ export const fireball = defineAbility<FireballStats>({
   icon: '🔥', // emoji/letters until real icons exist
   color: 0xf97316, // ability bar border and aim line
   targeting: 'direction', // 'direction' | 'point' | 'unit' | 'self'
-  cost: 0, // shop price (milestone 6)
-  upgradeCosts: [3, 4, 5, 6], // to level 2, 3, 4, 5
+  cost: 0, // shop price for level 1 (0: everyone starts with it)
+  upgradeCosts: [6, 8, 10, 12], // to level 2, 3, 4, 5
   levels: [
-    { cooldown: 1.6, damage: 9, knockback: 560, speed: 720, range: 900, radius: 11 },
+    { cooldown: 1.6, damage: 9, knockback: 560, speed: 720, range: 500, radius: 11 },
     // ...one entry per level
   ],
   onCast({ world, caster, abilityId, cause }, target, s) {
@@ -77,9 +77,14 @@ export const fireball = defineAbility<FireballStats>({
 
 ## 2. Register it
 
-Add it to the mode's ability registry, e.g. `LAVA_SPELLS` in `spells/index.ts`. To give it to
-players at the start, add it to the loadout (`STARTING_LOADOUT`). Shop purchases arrive in
-milestone 6.
+Add it to the mode's ability registry, e.g. `LAVA_SPELLS` in `spells/index.ts`. In Lava Arena
+every spell in that registry is for sale in the shop between rounds: `cost` buys level 1 and
+`upgradeCosts` buy each level after that. The shop card shows `describe(stats)` for the next
+level, with changed values highlighted, so keep each line as `Label value` (e.g.
+`Range 580`). To give a spell to everyone at the start instead, add it to `STARTING_LOADOUT`.
+
+Price with the economy in mind (`config.economy`): a round pays 10 gold to everyone, plus
+2 per opponent outlasted, 3 for the last one standing and 4 per kill.
 
 ## 3. Make it look good (client)
 

@@ -68,6 +68,23 @@ const fields = {
     unit: 's',
     default: LAVA_ARENA_CONFIG.platform.shrinkIntervalSeconds,
   }),
+  shopTime: field.int({
+    label: 'Shop time',
+    help: 'Time to buy and upgrade spells between rounds. Ends early once everyone is ready.',
+    min: 10,
+    max: 60,
+    step: 5,
+    unit: 's',
+    default: LAVA_ARENA_CONFIG.rounds.shopSeconds,
+  }),
+  roundGold: field.int({
+    label: 'Gold per round',
+    help: 'Everyone gets this after each round, on top of gold for kills and surviving.',
+    min: 0,
+    max: 50,
+    step: 5,
+    default: LAVA_ARENA_CONFIG.economy.roundIncome,
+  }),
   knockbackGrowth: field.bool({
     label: 'Knockback grows with damage taken',
     help: 'The more damage a wizard has taken, the further they fly.',
@@ -96,7 +113,8 @@ export function configForSettings(
       ...base.physics,
       knockbackGrowth: { ...base.physics.knockbackGrowth, enabled: s.knockbackGrowth },
     },
-    rounds: { ...base.rounds, count: s.rounds },
+    rounds: { ...base.rounds, count: s.rounds, shopSeconds: s.shopTime },
+    economy: { ...base.economy, roundIncome: s.roundGold },
   };
 }
 

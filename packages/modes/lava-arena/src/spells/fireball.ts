@@ -20,14 +20,15 @@ export const fireball = defineAbility<FireballStats>({
   icon: '🔥',
   color: 0xf97316,
   targeting: 'direction',
-  cost: 0,
-  upgradeCosts: [3, 4, 5, 6],
+  cost: 0, // everyone starts with it
+  upgradeCosts: [6, 8, 10, 12],
+  // Short range at first: you have to walk into danger. Upgrades mostly buy reach.
   levels: [
-    { cooldown: 1.6, damage: 9, knockback: 560, speed: 720, range: 900, radius: 11 },
-    { cooldown: 1.5, damage: 10, knockback: 600, speed: 750, range: 920, radius: 11 },
-    { cooldown: 1.4, damage: 11, knockback: 640, speed: 780, range: 940, radius: 12 },
-    { cooldown: 1.3, damage: 12, knockback: 690, speed: 810, range: 960, radius: 12 },
-    { cooldown: 1.2, damage: 13, knockback: 740, speed: 840, range: 980, radius: 13 },
+    { cooldown: 1.6, damage: 9, knockback: 560, speed: 720, range: 500, radius: 11 },
+    { cooldown: 1.5, damage: 10, knockback: 600, speed: 750, range: 580, radius: 11 },
+    { cooldown: 1.4, damage: 11, knockback: 640, speed: 780, range: 660, radius: 12 },
+    { cooldown: 1.3, damage: 12, knockback: 690, speed: 810, range: 740, radius: 12 },
+    { cooldown: 1.2, damage: 13, knockback: 740, speed: 840, range: 820, radius: 13 },
   ],
   onCast({ world, caster, abilityId, cause }, target, s) {
     if (target.kind !== 'direction') return;

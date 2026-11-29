@@ -6,6 +6,7 @@ import { FRIENDLY_FIRE, Teams, type FriendlyFirePolicy } from '../teams/teams.js
 import { sweptCircleHit } from '../physics/collision.js';
 import { PhaseMachine } from '../mode/phases.js';
 import { AbilityRegistry, defineAbility, type ResolvedTarget } from './ability.js';
+import { loadoutFromSnapshot, shopOffer } from './shop.js';
 
 const DT = 1 / 30;
 
@@ -224,6 +225,72 @@ describe('AbilitySystem', () => {
     expect(events).toEqual(['zap']);
     w.abilities.resetCooldowns(u);
     expect(w.abilities.cooldownLeft(u.abilities[0]!)).toBe(0);
+  });
+
+  it('upgrades a slot up to the max level', () => {
+    const { w, u } = setup();
+    expect(w.abilities.upgrade(u, 0)).toBe(true);
+    expect(u.abilities[0]?.level).toBe(2);
+    expect(w.abilities.upgrade(u, 0)).toBe(false); // zap has 2 levels
+    expect(w.abilities.upgrade(u, 4)).toBe(false); // empty slot
+  });
+});
+
+describe('shopOffer', () => {
+  const orb = defineAbility({
+    id: 'orb',
+    name: 'Orb',
+    description: '',
+    icon: 'O',
+    color: 0,
+    targeting: 'self',
+    cost: 10,
+    upgradeCosts: [4, 6],
+    levels: [{ cooldown: 1 }, { cooldown: 1 }, { cooldown: 1 }],
+    onCast: () => {},
+  });
+  const other = { abilityId: 'other', level: 1 };
+
+  it('offers to buy into the first free slot', () => {
+    expect(shopOffer(orb, [other], 10, 3)).toEqual({
+      kind: 'buy',
+      cost: 10,
+      slot: 1,
+      toLevel: 1,
+      affordable: true,
+    });
+    expect(shopOffer(orb, [other, null, other], 9, 3)).toMatchObject({
+      kind: 'buy',
+      slot: 1,
+      affordable: false,
+    });
+    expect(shopOffer(orb, [other, other, other], 99, 3)).toEqual({ kind: 'no-slot' });
+  });
+
+  it('offers upgrades at the next level price, then reports max level', () => {
+    expect(shopOffer(orb, [other, { abilityId: 'orb', level: 1 }], 4, 3)).toEqual({
+      kind: 'upgrade',
+      cost: 4,
+      slot: 1,
+      toLevel: 2,
+      affordable: true,
+    });
+    expect(shopOffer(orb, [{ abilityId: 'orb', level: 2 }], 5, 3)).toMatchObject({
+      cost: 6,
+      toLevel: 3,
+      affordable: false,
+    });
+    expect(shopOffer(orb, [{ abilityId: 'orb', level: 3 }], 99, 3)).toEqual({
+      kind: 'maxed',
+      slot: 0,
+      level: 3,
+    });
+  });
+
+  it('reads a loadout from snapshot slots', () => {
+    const loadout = loadoutFromSnapshot([null, { id: 'orb', level: 2, cd: 0, cdMax: 1 }]);
+    expect(loadout).toEqual([null, { abilityId: 'orb', level: 2 }]);
+    expect(shopOffer(orb, loadout, 6, 3)).toMatchObject({ kind: 'upgrade', slot: 1 });
   });
 });
 
