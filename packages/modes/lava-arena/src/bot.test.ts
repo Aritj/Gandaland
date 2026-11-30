@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { FRIENDLY_FIRE, Teams, type Unit } from '@gandaland/engine';
-import { LavaBot } from './bot.js';
+import {
+  FRIENDLY_FIRE,
+  Teams,
+  angleOf,
+  sub,
+  type Command,
+  type Unit,
+  type Vec2,
+} from '@gandaland/engine';
+import { BOT_DIFFICULTY, LavaBot, type BotDifficulty } from './bot.js';
 import { LAVA_ARENA_CONFIG } from './config.js';
 import { getLavaMap } from './maps.js';
 import { createArenaWorld, spawnWizard } from './world.js';
 
+const DT = 1 / 30;
+
 /** Classic arena: platform centered at (800, 800) with radius 520. */
-function setup() {
+function setup(difficulty: BotDifficulty, random: () => number = () => 0.5) {
   const teams = new Teams(
     [
       { id: 'bot', name: 'Bot', color: 0 },
@@ -20,45 +30,105 @@ function setup() {
     spells.forEach((id, slot) => world.abilities.grant(u, slot, id));
     return u;
   };
-  const brain = new LavaBot({ platformRegionId: 'platform', skill: 1, random: () => 0.5 });
-  return { world, wizard, brain };
+  const brain = new LavaBot({ platformRegionId: 'platform', difficulty, random });
+  /** Run like the server does: the bot thinks, its command is applied, the world steps. */
+  const play = (me: Unit, seconds: number) => {
+    const log: Entry[] = [];
+    for (let i = 0; i < Math.round(seconds / DT); i++) {
+      const cmd = brain.think(world, me);
+      if (cmd) {
+        log.push({ time: world.time, cmd, pos: { ...me.pos } });
+        if (cmd.type === 'cast') world.abilities.cast(me, cmd.slot, cmd.target);
+        else if (cmd.type === 'move') world.commandMove(me, { x: cmd.x, y: cmd.y });
+      }
+      world.step(DT);
+    }
+    return log;
+  };
+  return { world, wizard, brain, play };
 }
 
+/** A command the bot gave, when, and where it stood. */
+interface Entry {
+  time: number;
+  cmd: Command;
+  pos: Vec2;
+}
+
+const casts = (log: Entry[], slot: number) =>
+  log.filter((e) => e.cmd.type === 'cast' && e.cmd.slot === slot);
+
 describe('LavaBot', () => {
-  it('heads back to the middle when it gets near the edge', () => {
-    const { world, wizard, brain } = setup();
-    const me = wizard(1250, 800, 'bot', ['fireball']); // 450 from the center
+  it('walks back toward the middle when it gets near the edge', () => {
+    const { world, wizard, brain } = setup(BOT_DIFFICULTY.normal);
+    const me = wizard(1290, 800, 'bot', ['fireball']); // 490 from the center
     const cmd = brain.think(world, me);
     expect(cmd?.type).toBe('move');
-    if (cmd?.type === 'move') expect(cmd.x).toBeLessThan(1250);
+    if (cmd?.type === 'move') expect(cmd.x).toBeLessThan(1290);
   });
 
-  it('blinks home when it is knocked into the lava', () => {
-    const { world, wizard, brain } = setup();
-    const me = wizard(1340, 800, 'bot', ['fireball', 'blink']);
-    const cmd = brain.think(world, me);
-    expect(cmd).toMatchObject({ type: 'cast', slot: 1, target: { kind: 'point' } });
+  it('only blinks out of the lava once it has had time to notice', () => {
+    const { wizard, play } = setup(BOT_DIFFICULTY.hard);
+    const me = wizard(1340, 800, 'bot', ['fireball', 'blink']); // in the lava
+    const log = play(me, 1);
+    expect(log[0]?.cmd.type).toBe('move'); // first it just walks
+    const blink = casts(log, 1)[0];
+    expect(blink).toBeDefined();
+    expect(blink!.time).toBeGreaterThanOrEqual(BOT_DIFFICULTY.hard.reaction - DT);
   });
 
-  it('fireballs an enemy in range, and shockwaves one up close', () => {
-    const { world, wizard, brain } = setup();
-    const me = wizard(700, 800, 'bot', ['fireball', 'blink', 'shockwave']);
-    const foe = wizard(1000, 800, 'foe', ['fireball']);
-    const shot = brain.think(world, me);
-    expect(shot).toMatchObject({ type: 'cast', slot: 0, target: { kind: 'point', y: 800 } });
-
-    foe.pos = { x: 800, y: 800 };
-    world.time += 1; // past the bot's think delay
-    expect(brain.think(world, me)).toMatchObject({ type: 'cast', slot: 2 });
+  it('can’t answer a blink into range faster than its reaction time', () => {
+    const d = BOT_DIFFICULTY.normal;
+    const { wizard, play } = setup(d);
+    const me = wizard(400, 800, 'bot', ['fireball', 'blink', 'shockwave']);
+    const foe = wizard(1250, 800, 'foe', ['fireball']); // out of reach
+    play(me, 1);
+    // The foe blinks right next to the bot...
+    foe.pos = { x: me.pos.x + 60, y: me.pos.y };
+    const log = play(me, 1);
+    const shock = casts(log, 2)[0];
+    expect(shock).toBeDefined();
+    const after = shock!.time - (1 - DT); // seconds after the blink (play() advanced 1 s first)
+    expect(after).toBeGreaterThanOrEqual(d.reaction - DT);
+    expect(after).toBeLessThan(d.reaction + d.thinkEvery * 1.25 + 0.1);
   });
 
-  it('moves into position when nothing is ready, and does nothing while frozen', () => {
-    const { world, wizard, brain } = setup();
-    const me = wizard(700, 800, 'bot', ['fireball']);
-    wizard(1300, 800, 'foe', ['fireball']); // out of range
-    expect(brain.think(world, me)?.type).toBe('move');
+  it('aims worse on Easy than on Hard', () => {
+    const aimError = (d: BotDifficulty) => {
+      const { wizard, play } = setup(d, () => 0.99); // worst-case error every time
+      const me = wizard(600, 800, 'bot', ['fireball']);
+      const foe = wizard(900, 800, 'foe', ['fireball']);
+      const shot = casts(play(me, 1.5), 0)[0];
+      expect(shot).toBeDefined();
+      const target = shot!.cmd.type === 'cast' ? shot!.cmd.target : null;
+      if (target?.kind !== 'point') throw new Error('expected a point target');
+      const from = shot!.pos; // where the bot stood when it cast
+      return Math.abs(angleOf(sub(target, from)) - angleOf(sub(foe.pos, from)));
+    };
+    expect(aimError(BOT_DIFFICULTY.hard)).toBeLessThan(0.1);
+    expect(aimError(BOT_DIFFICULTY.easy)).toBeGreaterThan(0.25);
+  });
+
+  it('shields a projectile it saw coming, in time', () => {
+    const { world, wizard, play } = setup(BOT_DIFFICULTY.hard);
+    const me = wizard(600, 800, 'bot', ['spell-shield']);
+    const foe = wizard(1050, 800, 'foe', ['fireball']);
+    world.abilities.cast(foe, 0, { kind: 'point', x: 600, y: 800 });
+    const log = play(me, 1.5);
+    expect(casts(log, 0)[0]?.time).toBeGreaterThanOrEqual(BOT_DIFFICULTY.hard.reaction - DT);
+    expect(me.hp).toBe(me.maxHp); // reflected back...
+    expect(foe.hp).toBeLessThan(foe.maxHp); // ...into its caster
+  });
+
+  it('ignores enemies it can’t see, and does nothing while frozen', () => {
+    const { world, wizard, play } = setup(BOT_DIFFICULTY.hard);
+    const me = wizard(600, 800, 'bot', ['fireball']);
+    const ghost = wizard(800, 800, 'foe', ['fireball']);
+    world.addStatus(ghost, { id: 'invisibility', duration: 5, tags: ['hidden'] });
+    expect(casts(play(me, 1), 0)).toHaveLength(0);
+
     me.frozen = true;
-    world.time += 1;
-    expect(brain.think(world, me)).toBeNull();
+    world.removeStatus(ghost, 'invisibility');
+    expect(play(me, 1)).toHaveLength(0);
   });
 });

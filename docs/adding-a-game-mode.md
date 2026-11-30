@@ -147,9 +147,12 @@ Rules of thumb:
 
 ### Bots (optional)
 
-Set `bots: true` in the definition and give the server entry a `createBot(match, playerId)`
-that returns a `BotBrain`: its `think(world, unit, dt)` runs every tick for the bot's unit and
-returns a command (`move`, `stop` or `cast`), which the server validates like a player's input.
+Set `bots: true` in the definition and give the server entry a
+`createBot(match, playerId, settings)` that returns a `BotBrain`: its `think(world, unit, dt)`
+runs every tick for the bot's unit and returns a command (`move`, `stop` or `cast`), which the
+server validates like a player's input. Make brains react like people: Lava Arena's bot records
+what it sees every tick and decides from what it saw a reaction time ago, with difficulty
+presets (reaction, decision rate, aim error, lead, defense) picked by a lobby setting.
 The host then gets a **+ Bot** button in the lobby. Bot players have `bot: true` in
 `ctx.players`, so your rules can treat them specially (Lava Arena's bots shop and ready up by
 themselves). See `lava-arena/src/bot.ts`.

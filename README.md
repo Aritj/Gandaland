@@ -24,7 +24,9 @@ pnpm dev          # game server on :3000 + client with hot reload on http://loca
 On Windows with PowerShell's default script policy, use `pnpm.cmd` instead of `pnpm`.
 
 Open http://localhost:5173, pick a name, create a lobby and share its invite link
-(`/lobby/<code>`). No one to play with? The host can add **bots** (`+ Bot` in the lobby).
+(`/lobby/<code>`). No one to play with? The host can add **bots** (`+ Bot` in the lobby) and
+pick their difficulty (Easy / Normal / Hard: reaction time, aim, and how often they save
+themselves).
 
 In a match: **right-click** to move, **Q W E R D F** to aim a spell then **left-click** to cast
 (tick "quick cast" in the help panel to cast instantly at the cursor), **Esc** or right-click to

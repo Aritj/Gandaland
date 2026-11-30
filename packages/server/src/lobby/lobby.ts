@@ -310,7 +310,9 @@ export class Lobby {
     });
     this.runner = runner;
     for (const m of this.members.values()) {
-      const brain = m.session.bot ? this.mode.createBot?.(controller, m.session.id) : undefined;
+      const brain = m.session.bot
+        ? this.mode.createBot?.(controller, m.session.id, this.settings)
+        : undefined;
       if (brain) runner.addBot(m.session.id, brain);
       else runner.join(m.session.id, m.session.conn);
     }

@@ -85,6 +85,16 @@ const fields = {
     step: 5,
     default: LAVA_ARENA_CONFIG.economy.roundIncome,
   }),
+  botDifficulty: field.select({
+    label: 'Bot difficulty',
+    help: 'For bots the host adds: how quickly they react, how well they aim and how often they save themselves.',
+    default: 'normal',
+    options: [
+      { value: 'easy', label: 'Easy' },
+      { value: 'normal', label: 'Normal' },
+      { value: 'hard', label: 'Hard' },
+    ],
+  }),
   knockbackGrowth: field.bool({
     label: 'Knockback grows with damage taken',
     help: 'The more damage a wizard has taken, the further they fly.',

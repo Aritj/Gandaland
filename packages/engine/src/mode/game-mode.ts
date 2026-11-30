@@ -110,7 +110,7 @@ export interface MatchResult {
 export interface ServerGameMode<S> extends GameModeDefinition<S> {
   createMatch(ctx: MatchContext, settings: S): MatchController;
   /** A brain for one bot player in a match this mode created (see `bots`). */
-  createBot?(match: MatchController, playerId: PlayerId): BotBrain;
+  createBot?(match: MatchController, playerId: PlayerId, settings: S): BotBrain;
 }
 
 /** Lookup table of modes by id (one on the server, one on the client). */
