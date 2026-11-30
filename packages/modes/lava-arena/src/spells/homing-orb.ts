@@ -35,7 +35,7 @@ export const homingOrb = defineAbility<HomingOrbStats>({
   cost: 12,
   upgradeCosts: [6, 8, 10, 12],
   levels: [
-    { cooldown: 9, speed: 400, lifetime: 3, turnRate: 2.4, seek: 550, damage: 8, knockback: 480 },
+    { cooldown: 9, speed: 400, lifetime: 3, turnRate: 2.4, seek: 550, damage: 8, knockback: 960 },
     {
       cooldown: 8.5,
       speed: 420,
@@ -43,7 +43,7 @@ export const homingOrb = defineAbility<HomingOrbStats>({
       turnRate: 2.6,
       seek: 575,
       damage: 9,
-      knockback: 520,
+      knockback: 1040,
     },
     {
       cooldown: 8,
@@ -52,7 +52,7 @@ export const homingOrb = defineAbility<HomingOrbStats>({
       turnRate: 2.9,
       seek: 600,
       damage: 10,
-      knockback: 560,
+      knockback: 1120,
     },
     {
       cooldown: 7.5,
@@ -61,7 +61,7 @@ export const homingOrb = defineAbility<HomingOrbStats>({
       turnRate: 3.1,
       seek: 625,
       damage: 11,
-      knockback: 600,
+      knockback: 1200,
     },
     {
       cooldown: 7,
@@ -70,7 +70,7 @@ export const homingOrb = defineAbility<HomingOrbStats>({
       turnRate: 3.4,
       seek: 650,
       damage: 12,
-      knockback: 640,
+      knockback: 1280,
     },
   ],
   onCast({ world, caster, abilityId, cause }, target, s) {

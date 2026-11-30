@@ -18,11 +18,11 @@ export const lightning = defineAbility<LightningStats>({
   cost: 14,
   upgradeCosts: [7, 9, 11, 13],
   levels: [
-    { cooldown: 8, range: 520, damage: 10, knockback: 420 },
-    { cooldown: 7.5, range: 570, damage: 11, knockback: 470 },
-    { cooldown: 7, range: 620, damage: 13, knockback: 520 },
-    { cooldown: 6.5, range: 670, damage: 14, knockback: 570 },
-    { cooldown: 6, range: 720, damage: 16, knockback: 620 },
+    { cooldown: 8, range: 520, damage: 10, knockback: 840 },
+    { cooldown: 7.5, range: 570, damage: 11, knockback: 940 },
+    { cooldown: 7, range: 620, damage: 13, knockback: 1040 },
+    { cooldown: 6.5, range: 670, damage: 14, knockback: 1140 },
+    { cooldown: 6, range: 720, damage: 16, knockback: 1240 },
   ],
   onCast({ world, caster, cause }, target, s) {
     if (target.kind !== 'direction') return;

@@ -18,6 +18,9 @@ import {
   type ResolvedTarget,
 } from './ability.js';
 
+/** Extra range for unit-targeted abilities, covering the ~100 ms the client sees others late. */
+export const UNIT_TARGET_SLACK = 40;
+
 export type CastFailure =
   'dead' | 'frozen' | 'empty-slot' | 'unknown-ability' | 'cooldown' | 'invalid-target' | 'denied';
 
@@ -140,10 +143,11 @@ export class AbilitySystem {
       case 'unit': {
         if (raw.kind !== 'unit') return null;
         const target = this.world.getUnit(raw.id);
-        if (!target?.alive) return null;
+        if (!target?.alive || target.id === unit.id) return null;
         if (this.world.isHidden(target) && this.world.isEnemy(unit, target)) return null;
-        if (range !== undefined && distance(target.pos, unit.pos) > range + target.radius)
-          return null;
+        // Players click where they see the target, slightly in the past: allow some slack.
+        const reach = (range ?? Infinity) + target.radius + UNIT_TARGET_SLACK;
+        if (distance(target.pos, unit.pos) > reach) return null;
         return { kind: 'unit', unit: target };
       }
     }

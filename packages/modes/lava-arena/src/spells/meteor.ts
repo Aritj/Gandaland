@@ -32,11 +32,11 @@ export const meteor = defineAbility<MeteorStats>({
   cost: 14,
   upgradeCosts: [7, 9, 11, 13],
   levels: [
-    { cooldown: 12, radius: 110, delay: 1.3, damage: 14, knockback: 820 },
-    { cooldown: 11.5, radius: 120, delay: 1.25, damage: 16, knockback: 870 },
-    { cooldown: 11, radius: 130, delay: 1.2, damage: 18, knockback: 920 },
-    { cooldown: 10.5, radius: 140, delay: 1.15, damage: 20, knockback: 970 },
-    { cooldown: 10, radius: 150, delay: 1.1, damage: 22, knockback: 1020 },
+    { cooldown: 12, radius: 110, delay: 1.3, damage: 14, knockback: 1640 },
+    { cooldown: 11.5, radius: 120, delay: 1.25, damage: 16, knockback: 1740 },
+    { cooldown: 11, radius: 130, delay: 1.2, damage: 18, knockback: 1840 },
+    { cooldown: 10.5, radius: 140, delay: 1.15, damage: 20, knockback: 1940 },
+    { cooldown: 10, radius: 150, delay: 1.1, damage: 22, knockback: 2040 },
   ],
   onCast({ world, caster, abilityId, cause }, target, s) {
     if (target.kind !== 'point') return;

@@ -32,11 +32,11 @@ export const boomerang = defineAbility<BoomerangStats>({
   cost: 12,
   upgradeCosts: [6, 8, 10, 12],
   levels: [
-    { cooldown: 7, range: 450, speed: 700, damage: 7, knockback: 450 },
-    { cooldown: 6.5, range: 500, speed: 720, damage: 8, knockback: 490 },
-    { cooldown: 6, range: 550, speed: 740, damage: 9, knockback: 530 },
-    { cooldown: 5.5, range: 600, speed: 760, damage: 10, knockback: 570 },
-    { cooldown: 5, range: 650, speed: 780, damage: 11, knockback: 610 },
+    { cooldown: 7, range: 450, speed: 700, damage: 7, knockback: 900 },
+    { cooldown: 6.5, range: 500, speed: 720, damage: 8, knockback: 980 },
+    { cooldown: 6, range: 550, speed: 740, damage: 9, knockback: 1060 },
+    { cooldown: 5.5, range: 600, speed: 760, damage: 10, knockback: 1140 },
+    { cooldown: 5, range: 650, speed: 780, damage: 11, knockback: 1220 },
   ],
   onCast({ world, caster, abilityId, cause }, target, s) {
     if (target.kind !== 'direction') return;

@@ -27,11 +27,11 @@ export const shockwave = defineAbility<ShockwaveStats>({
   cost: 0, // everyone starts with it
   upgradeCosts: [5, 7, 9, 11],
   levels: [
-    { cooldown: 5, radius: 130, knockback: 950, damage: 4 },
-    { cooldown: 4.6, radius: 140, knockback: 1000, damage: 5 },
-    { cooldown: 4.2, radius: 150, knockback: 1050, damage: 6 },
-    { cooldown: 3.8, radius: 160, knockback: 1100, damage: 7 },
-    { cooldown: 3.5, radius: 170, knockback: 1150, damage: 8 },
+    { cooldown: 5, radius: 130, knockback: 1900, damage: 4 },
+    { cooldown: 4.6, radius: 140, knockback: 2000, damage: 5 },
+    { cooldown: 4.2, radius: 150, knockback: 2100, damage: 6 },
+    { cooldown: 3.8, radius: 160, knockback: 2200, damage: 7 },
+    { cooldown: 3.5, radius: 170, knockback: 2300, damage: 8 },
   ],
   onCast({ world, caster, cause }, _target, s) {
     for (const unit of world.unitsInRadius(caster.pos, s.radius)) {

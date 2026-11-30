@@ -17,6 +17,7 @@ import {
   statsAt,
   sub,
   type AbilityDefinition,
+  type CastTarget,
   type Command,
   type Entity,
   type EntityId,
@@ -362,8 +363,8 @@ export class OnlineGame {
     this.mouseScreen = { x: e.offsetX, y: e.offsetY };
     if (this.modeHud?.onPointerDown?.({ button: e.button, world: this.mouseWorld() })) return;
     if (e.button === 0 && this.aiming !== null) {
-      this.castAt(this.aiming);
-      this.aiming = null;
+      // Unit-targeted spells keep aiming if the click missed everyone.
+      if (this.castAt(this.aiming)) this.aiming = null;
     } else if (e.button === 2) {
       if (this.aiming !== null) {
         this.aiming = null; // right-click cancels aiming
@@ -401,25 +402,46 @@ export class OnlineGame {
     const def = this.abilityIn(slot);
     if (!def) return;
     if (def.targeting === 'self' || quickCast()) {
-      this.castAt(slot);
-      this.aiming = null;
+      // Quick cast on a click-a-player spell with nobody under the cursor: aim instead.
+      const cast = this.castAt(slot);
+      this.aiming = !cast && def.targeting === 'unit' ? slot : null;
     } else {
       this.aiming = this.aiming === slot ? null : slot;
     }
   }
 
-  private castAt(slot: number): void {
+  /** Send a cast at the cursor. Returns false if there was nothing to cast at (no unit). */
+  private castAt(slot: number): boolean {
     const def = this.abilityIn(slot);
-    if (!def) return;
+    if (!def) return false;
     const p = this.mouseWorld();
-    this.commands.push({
-      type: 'cast',
-      slot,
-      target: def.targeting === 'self' ? { kind: 'self' } : { kind: 'point', x: p.x, y: p.y },
-    });
+    let target: CastTarget;
+    if (def.targeting === 'self') target = { kind: 'self' };
+    else if (def.targeting === 'unit') {
+      const unit = this.unitUnderCursor();
+      if (!unit) return false;
+      target = { kind: 'unit', id: unit.id };
+    } else target = { kind: 'point', x: p.x, y: p.y };
+    this.commands.push({ type: 'cast', slot, target });
     // Immediate local feedback; the actual effect is server-confirmed.
     const me = this.predictor.state;
     if (me?.alive) this.effects.spawn({ kind: 'cast-flash', pos: { ...me.pos } });
+    return true;
+  }
+
+  /** The (other) living unit closest to the cursor, if the cursor is on or right next to it. */
+  private unitUnderCursor(): Unit | null {
+    const p = this.mouseWorld();
+    const you = this.latest?.you ?? null;
+    let best: Unit | null = null;
+    let bestGap = 0;
+    for (const e of this.entityCache.values()) {
+      if (!isUnit(e) || !e.alive || e.id === you) continue;
+      // A bit of slack around the body, a few screen pixels wide at any zoom.
+      const gap = distance(e.pos, p) - e.radius - 12 / this.camera.zoom;
+      if (gap <= 0 && (best === null || gap < bestGap)) [best, bestGap] = [e, gap];
+    }
+    return best;
   }
 
   // ---- network ------------------------------------------------------------------------------
@@ -636,7 +658,27 @@ export class OnlineGame {
     // Aim indicator: range circle + line to the (range-clamped) cursor.
     const aimed = this.aiming !== null ? this.abilityIn(this.aiming) : undefined;
     const slot = this.aiming !== null ? this.latest?.abilities[this.aiming] : null;
-    if (aimed && slot && me?.alive) {
+    if (aimed && slot && me?.alive && aimed.targeting === 'unit') {
+      // Click-a-player spells: range circle, and a ring on whoever you'd hit.
+      const range = statsAt(aimed, slot.level).range;
+      if (range !== undefined) {
+        g.circle(me.pos.x, me.pos.y, range).stroke({ width: 2, color: aimed.color, alpha: 0.35 });
+      }
+      const target = this.unitUnderCursor();
+      if (target) {
+        const inRange =
+          range === undefined || distance(target.pos, me.pos) <= range + target.radius;
+        const color = inRange ? aimed.color : 0x78716c;
+        g.moveTo(me.pos.x, me.pos.y)
+          .lineTo(target.pos.x, target.pos.y)
+          .stroke({
+            width: 3,
+            color,
+            alpha: inRange ? 0.6 : 0.3,
+          });
+        g.circle(target.pos.x, target.pos.y, target.radius + 9).stroke({ width: 3, color });
+      }
+    } else if (aimed && slot && me?.alive) {
       const range = statsAt(aimed, slot.level).range;
       const mouse = this.mouseWorld();
       let tip = mouse;

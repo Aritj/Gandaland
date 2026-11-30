@@ -19,11 +19,11 @@ export const thrust = defineAbility<ThrustStats>({
   cost: 12,
   upgradeCosts: [6, 8, 10, 12],
   levels: [
-    { cooldown: 8, range: 300, speed: 900, damage: 6, knockback: 800 },
-    { cooldown: 7.5, range: 330, speed: 950, damage: 7, knockback: 875 },
-    { cooldown: 7, range: 360, speed: 1000, damage: 8, knockback: 950 },
-    { cooldown: 6.5, range: 390, speed: 1050, damage: 9, knockback: 1025 },
-    { cooldown: 6, range: 420, speed: 1100, damage: 10, knockback: 1100 },
+    { cooldown: 8, range: 300, speed: 900, damage: 6, knockback: 1600 },
+    { cooldown: 7.5, range: 330, speed: 950, damage: 7, knockback: 1750 },
+    { cooldown: 7, range: 360, speed: 1000, damage: 8, knockback: 1900 },
+    { cooldown: 6.5, range: 390, speed: 1050, damage: 9, knockback: 2050 },
+    { cooldown: 6, range: 420, speed: 1100, damage: 10, knockback: 2200 },
   ],
   onCast({ world, caster, cause }, target, s) {
     if (target.kind !== 'direction') return;

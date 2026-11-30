@@ -175,16 +175,31 @@ describe('shop spells', () => {
     expect(enemy.pos.x).toBeGreaterThan(850);
   });
 
-  it('Swap trades places with whoever it hits and counts as a hit for kill credit', () => {
-    const { wizard, cast, at, run, effects } = arena();
+  it('Swap trades places and momentum with the player you click, for kill credit', () => {
+    const { wizard, cast, effects } = arena();
     const me = wizard(500, 800, 'red');
     const enemy = wizard(800, 800, 'blue');
-    cast(me, 'swap', at(900, 800));
-    run(0.5);
-    expect(me.pos.x).toBeCloseTo(800);
-    expect(enemy.pos.x).toBeCloseTo(500);
-    expect(enemy.recentAttackers.has(me.id)).toBe(true);
+    me.knockbackVel = { x: -900, y: 0 }; // flying toward the lava
+    enemy.knockbackVel = { x: 0, y: 50 };
+    expect(cast(me, 'swap', { kind: 'unit', id: enemy.id })).toBeNull();
+    expect(me.pos).toEqual({ x: 800, y: 800 });
+    expect(enemy.pos).toEqual({ x: 500, y: 800 });
+    expect(enemy.knockbackVel).toEqual({ x: -900, y: 0 }); // now they're the one flying
+    expect(me.knockbackVel).toEqual({ x: 0, y: 50 });
+    expect(enemy.recentAttackers.get(me.id)?.cause).toBe('ability:swap');
     expect(effects.some((e) => e.kind === 'swap')).toBe(true);
+  });
+
+  it('Swap needs a player in range, not yourself, and respects friendly fire', () => {
+    const { wizard, cast } = arena(FRIENDLY_FIRE.off);
+    const me = wizard(400, 800, 'red');
+    const far = wizard(1000, 800, 'blue'); // 600 away, range 450
+    const ally = wizard(500, 800, 'red');
+    expect(cast(me, 'swap', { kind: 'unit', id: far.id })).toBe('invalid-target');
+    expect(cast(me, 'swap', { kind: 'unit', id: me.id })).toBe('invalid-target');
+    expect(cast(me, 'swap', { kind: 'point', x: 1000, y: 800 })).toBe('invalid-target');
+    expect(cast(me, 'swap', { kind: 'unit', id: ally.id })).toBe('denied');
+    expect(me.pos).toEqual({ x: 400, y: 800 });
   });
 
   it('Tether ties caster and target together and pulls them in, then lets go', () => {
