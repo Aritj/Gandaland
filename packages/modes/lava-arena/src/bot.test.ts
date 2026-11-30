@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FRIENDLY_FIRE,
+  Rng,
   Teams,
   angleOf,
   sub,
@@ -149,6 +150,45 @@ describe('LavaBot', () => {
     const after = shock!.time - (1 - DT); // seconds after the blink (play() advanced 1 s first)
     expect(after).toBeGreaterThanOrEqual(d.reaction - DT);
     expect(after).toBeLessThan(d.reaction + d.thinkEvery * 1.25 + 0.1);
+  });
+
+  it('blinks to the inner side of an enemy and Shockwaves them toward the lava', () => {
+    const d = BOT_DIFFICULTY.hard;
+    const { wizard, play } = setup(d, () => 0.05);
+    const me = wizard(600, 800, 'bot', ['blink', 'shockwave']);
+    const foe = wizard(950, 800, 'foe', []); // right of the center (800, 800)
+    const log = play(me, 1.5);
+    const blink = casts(log, 0)[0];
+    const shock = casts(log, 1)[0];
+    expect(blink).toBeDefined();
+    const at = blink!.cmd.type === 'cast' ? blink!.cmd.target : null;
+    if (at?.kind !== 'point') throw new Error('expected a point target');
+    expect(at.x).toBeLessThan(950); // between the foe and the middle
+    expect(Math.abs(at.x - 950)).toBeLessThan(80);
+    expect(shock).toBeDefined();
+    expect(shock!.time - blink!.time).toBeCloseTo(d.comboDelay, 1);
+    expect(foe.knockbackVel.x).toBeGreaterThan(0); // thrown outward
+  });
+
+  it('goes for the combo rarely on Easy, sometimes on Normal, and constantly on Hard', () => {
+    const rng = new Rng(42);
+    const tries = (d: BotDifficulty): number => {
+      let combos = 0;
+      for (let i = 0; i < 20; i++) {
+        const { wizard, play } = setup(d, () => rng.next());
+        const me = wizard(600, 800, 'bot', ['blink', 'shockwave']);
+        wizard(950, 800, 'foe', []); // within a blink, out of Shockwave range
+        if (casts(play(me, 3), 0).length > 0) combos++;
+      }
+      return combos;
+    };
+    const easy = tries(BOT_DIFFICULTY.easy);
+    const normal = tries(BOT_DIFFICULTY.normal);
+    const hard = tries(BOT_DIFFICULTY.hard);
+    expect(easy).toBeLessThanOrEqual(4);
+    expect(normal).toBeGreaterThan(easy);
+    expect(hard).toBeGreaterThan(normal);
+    expect(hard).toBeGreaterThanOrEqual(17);
   });
 
   it('aims worse on Easy than on Hard', () => {

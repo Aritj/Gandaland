@@ -36,6 +36,13 @@ export interface BotDifficulty {
   lead: number;
   /** Chance it blinks out of the lava in time, or raises a shield against a projectile. */
   defense: number;
+  /**
+   * The Blink + Shockwave combo: chance per second, while it could do it (both ready, an enemy
+   * within a blink of Shockwave range), that it goes for it.
+   */
+  comboPerSecond: number;
+  /** Seconds between landing the blink and the Shockwave (a person's quick follow-up). */
+  comboDelay: number;
 }
 
 export type BotDifficultyId = 'easy' | 'normal' | 'hard';
@@ -48,6 +55,8 @@ export const BOT_DIFFICULTY: Readonly<Record<BotDifficultyId, BotDifficulty>> = 
     aimError: 0.35,
     lead: 0,
     defense: 0.3,
+    comboPerSecond: 0.03, // rarely
+    comboDelay: 0.3,
   },
   normal: {
     reaction: 0.38,
@@ -56,6 +65,8 @@ export const BOT_DIFFICULTY: Readonly<Record<BotDifficultyId, BotDifficulty>> = 
     aimError: 0.16,
     lead: 0.5,
     defense: 0.65,
+    comboPerSecond: 0.12, // from time to time
+    comboDelay: 0.18,
   },
   hard: {
     reaction: 0.22,
@@ -64,6 +75,8 @@ export const BOT_DIFFICULTY: Readonly<Record<BotDifficultyId, BotDifficulty>> = 
     aimError: 0.06,
     lead: 0.9,
     defense: 0.95,
+    comboPerSecond: 0.75, // whenever it can
+    comboDelay: 0.08,
   },
 };
 
@@ -115,9 +128,11 @@ export interface LavaBotOptions {
  * 1. near the edge or in the lava: walk back to the middle (blink if it noticed being knocked
  *    out, if it reacts in time);
  * 2. an enemy projectile about to hit: Spell Shield, if it has one (and reacts in time);
- * 3. an enemy in range: Shockwave up close, otherwise its best ready attack spell, aimed with
+ * 3. now and then (more often on harder difficulties) the Blink + Shockwave combo: blink to the
+ *    enemy's side facing the middle of the arena, then Shockwave them toward the lava;
+ * 4. an enemy in range: Shockwave up close, otherwise its best ready attack spell, aimed with
  *    some lead and some error;
- * 4. otherwise drift to a spot at a comfortable distance from the nearest enemy.
+ * 5. otherwise drift to a spot at a comfortable distance from the nearest enemy.
  * Dashes and the trickier spells (Swap, Tether, Thrust, Invisibility) it leaves alone.
  */
 export class LavaBot implements BotBrain {
@@ -125,6 +140,10 @@ export class LavaBot implements BotBrain {
   private readonly random: () => number;
   private readonly glimpses: Glimpse[] = [];
   private nextThink = 0;
+  /** When the planned Shockwave of a Blink + Shockwave combo goes off. */
+  private comboShockAt: number | null = null;
+  /** When the last decision was made (for per-second chances). */
+  private lastThink: number | null = null;
   private spot: Vec2 | null = null;
   private spotUntil = 0;
   /** Whether it will manage to blink out of the current edge emergency (rolled once each time). */
@@ -139,8 +158,17 @@ export class LavaBot implements BotBrain {
 
   think(world: World, me: Unit): Command | null {
     this.observe(world, me);
-    if (me.frozen || world.time < this.nextThink) return null;
+    if (me.frozen) return null;
+    // The second half of a combo is planned, not a reaction: it comes right after the blink.
+    if (this.comboShockAt !== null && world.time >= this.comboShockAt - 1e-9) {
+      this.comboShockAt = null;
+      const shock = this.readySlot(world, me, 'shockwave');
+      if (shock >= 0) return { type: 'cast', slot: shock, target: { kind: 'self' } };
+    }
+    if (world.time < this.nextThink) return null;
     const d = this.difficulty;
+    const sinceLastThink = this.lastThink === null ? 0 : world.time - this.lastThink;
+    this.lastThink = world.time;
     this.nextThink = world.time + d.thinkEvery * (0.75 + 0.5 * this.random());
     const reaction = Math.max(0, d.reaction + (this.random() * 2 - 1) * d.reactionJitter);
     const seen = this.recall(world.time - reaction); // null until it has had time to look
@@ -182,6 +210,11 @@ export class LavaBot implements BotBrain {
     // 3. Attack, based on where it saw the nearest enemy.
     const enemy = this.nearest(seen.enemies, me.pos);
     if (enemy) {
+      const combo = this.comboLanding(world, me, enemy, center, reaction);
+      if (combo && this.random() < 1 - (1 - d.comboPerSecond) ** sinceLastThink) {
+        this.comboShockAt = world.time + d.comboDelay;
+        return { type: 'cast', slot: combo.blink, target: { kind: 'point', ...combo.at } };
+      }
       const dist = distance(me.pos, enemy.pos);
       const shock = this.readySlot(world, me, 'shockwave');
       if (shock >= 0 && dist <= this.stat(world, me, shock, 'radius', 0) + enemy.radius - 4) {
@@ -198,7 +231,7 @@ export class LavaBot implements BotBrain {
       }
     }
 
-    // 4. Positioning.
+    // 5. Positioning.
     if (!this.spot || world.time >= this.spotUntil || distance(me.pos, this.spot) < 24) {
       this.spot = this.pickSpot(world, me, enemy, center, safe);
       this.spotUntil = world.time + 1 + this.random() * 1.5;
@@ -314,6 +347,37 @@ export class LavaBot implements BotBrain {
     const angle = angleOf(sub(target, me.pos)) + (this.random() * 2 - 1) * d.aimError;
     const range = dist * (1 + (this.random() * 2 - 1) * d.aimError * 0.5); // point spells
     return add(me.pos, fromAngle(angle, range));
+  }
+
+  /**
+   * Where to blink for a Blink + Shockwave combo on `enemy`: right beside them, on their side
+   * facing the middle of the arena, so the blast throws them outward. Null when it can't: Blink
+   * or Shockwave isn't ready, they're already in Shockwave range (just cast it), out of blink
+   * reach, or the landing spot is lava.
+   */
+  private comboLanding(
+    world: World,
+    me: Unit,
+    enemy: SeenUnit,
+    center: Vec2,
+    reaction: number,
+  ): { blink: number; at: Vec2 } | null {
+    const blink = this.readySlot(world, me, 'blink');
+    const shock = this.readySlot(world, me, 'shockwave');
+    if (blink < 0 || shock < 0) return null;
+    const d = this.difficulty;
+    const reach = this.stat(world, me, shock, 'radius', 0) + enemy.radius - 4;
+    if (distance(me.pos, enemy.pos) <= reach) return null;
+    // Where the enemy will be by now (it saw them `reaction` ago), as well as it can predict.
+    const there = add(enemy.pos, scale(enemy.vel, reaction * d.lead));
+    const toCenter = sub(center, there);
+    const inward = length(toCenter) > 1 ? normalize(toCenter) : normalize(sub(me.pos, there));
+    const gap = enemy.radius + me.radius + 12;
+    const miss = fromAngle(this.random() * Math.PI * 2, this.random() * d.aimError * 120);
+    const at = add(add(there, scale(inward, gap)), miss);
+    if (distance(me.pos, at) > this.stat(world, me, blink, 'range', 0)) return null;
+    if (world.terrain.isHazard(at)) return null;
+    return { blink, at };
   }
 
   private platform(world: World): { center: Vec2; radius: number } {
