@@ -294,7 +294,9 @@ describe('LobbyManager', () => {
   describe('bots', () => {
     it('lets the host add always-ready bots that play in the match', async () => {
       const { alice, bob } = setup();
-      await manager.create(alice.session, { name: 'b', modeId: 'lava-arena', settings: {} });
+      // A fixed map: Random maps use a random seed per match.
+      const settings = { map: 'classic' };
+      await manager.create(alice.session, { name: 'b', modeId: 'lava-arena', settings });
       const lobby = alice.session.lobby!;
       expect(() => lobby.addBot('bob')).toThrow(); // bob isn't in it, let alone the host
       lobby.addBot('alice');

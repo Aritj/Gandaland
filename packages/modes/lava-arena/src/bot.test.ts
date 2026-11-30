@@ -67,6 +67,64 @@ describe('LavaBot', () => {
     if (cmd?.type === 'move') expect(cmd.x).toBeLessThan(1290);
   });
 
+  it('walks out of a lava lake to the nearest solid ground, and around lakes', () => {
+    const { world, wizard, brain, play } = setup(BOT_DIFFICULTY.normal);
+    world.terrain.setRegions([
+      {
+        id: 'platform',
+        terrain: 'ground',
+        shape: { type: 'circle', center: { x: 800, y: 800 }, radius: 520 },
+      },
+      { terrain: 'lava', shape: { type: 'circle', center: { x: 800, y: 800 }, radius: 120 } },
+    ]);
+    const me = wizard(830, 800, 'bot', ['fireball']); // in the middle lake
+    const cmd = brain.think(world, me);
+    expect(cmd?.type).toBe('move');
+    if (cmd?.type === 'move') expect(world.terrain.isHazard({ x: cmd.x, y: cmd.y })).toBe(false);
+    // Once out, it never picks a spot it would have to wade through lava to reach.
+    me.pos = { x: 1100, y: 800 };
+    for (const { cmd: c, pos } of play(me, 5)) {
+      if (c.type !== 'move') continue;
+      for (let t = 0.05; t <= 1; t += 0.05) {
+        const p = { x: pos.x + (c.x - pos.x) * t, y: pos.y + (c.y - pos.y) * t };
+        expect(world.terrain.isHazard(p)).toBe(false);
+      }
+    }
+  });
+
+  it('finds its way off an island across the only bridge, never touching lava', () => {
+    let s = 7;
+    const random = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const { world, wizard, play } = setup(BOT_DIFFICULTY.normal, random);
+    const c = { x: 800, y: 800 };
+    world.terrain.setRegions([
+      { id: 'platform', terrain: 'ground', shape: { type: 'circle', center: c, radius: 520 } },
+      { terrain: 'lava', shape: { type: 'circle', center: c, radius: 300 } }, // the moat
+      { terrain: 'ground', shape: { type: 'circle', center: c, radius: 100 } }, // the island
+      {
+        terrain: 'ground', // one bridge, to the north
+        shape: {
+          type: 'polygon',
+          points: [
+            { x: 755, y: 470 },
+            { x: 845, y: 470 },
+            { x: 845, y: 720 },
+            { x: 755, y: 720 },
+          ],
+        },
+      },
+    ]);
+    const me = wizard(800, 830, 'bot', ['shockwave']); // on the island, south side
+    wizard(1290, 800, 'foe', ['fireball']); // on the outer ring, east
+    let reachedRing = false;
+    for (let i = 0; i < 12 * 30; i++) {
+      play(me, 1 / 30);
+      expect(world.terrain.isHazard(me.pos)).toBe(false);
+      if (Math.hypot(me.pos.x - c.x, me.pos.y - c.y) > 310) reachedRing = true;
+    }
+    expect(reachedRing).toBe(true);
+  });
+
   it('only blinks out of the lava once it has had time to notice', () => {
     const { wizard, play } = setup(BOT_DIFFICULTY.hard);
     const me = wizard(1340, 800, 'bot', ['fireball', 'blink']); // in the lava

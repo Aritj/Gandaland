@@ -87,3 +87,24 @@ export function cloneShape(shape: Shape): Shape {
       return { type: 'polygon', points: shape.points.map((pt) => ({ ...pt })) };
   }
 }
+
+/** The shape scaled by `factor` about `origin` (e.g. a whole arena layout shrinking inward). */
+export function scaleShape(shape: Shape, origin: Vec2, factor: number): Shape {
+  const at = (p: Vec2): Vec2 => ({
+    x: origin.x + (p.x - origin.x) * factor,
+    y: origin.y + (p.y - origin.y) * factor,
+  });
+  switch (shape.type) {
+    case 'circle':
+      return { type: 'circle', center: at(shape.center), radius: shape.radius * factor };
+    case 'rect':
+      return {
+        type: 'rect',
+        center: at(shape.center),
+        width: shape.width * factor,
+        height: shape.height * factor,
+      };
+    case 'polygon':
+      return { type: 'polygon', points: shape.points.map(at) };
+  }
+}

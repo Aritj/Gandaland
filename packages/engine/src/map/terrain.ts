@@ -60,6 +60,22 @@ export class Terrain {
     this.markChanged();
   }
 
+  /** Replace every region at once (e.g. a new generated layout each round). */
+  setRegions(regions: readonly { id?: string | null; terrain: string; shape: Shape }[]): void {
+    for (const r of regions) this.type(r.terrain); // throws on unknown terrain
+    this.regions.splice(
+      0,
+      this.regions.length,
+      ...regions.map((r) => ({ id: r.id ?? null, terrain: r.terrain, shape: cloneShape(r.shape) })),
+    );
+    this.markChanged();
+  }
+
+  /** Is the terrain at a point harmful (damages units standing on it)? */
+  isHazard(p: Vec2): boolean {
+    return this.sample(p).type.damagePerSecond > 0;
+  }
+
   setTypeProps(id: string, props: Partial<TerrainType>): void {
     Object.assign(this.type(id), props);
     this.markChanged();

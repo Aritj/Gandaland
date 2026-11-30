@@ -76,6 +76,8 @@ export const obstacleSchema = z.object({
   blocksUnits: z.boolean().default(true),
   blocksProjectiles: z.boolean().default(true),
   color: color.optional(),
+  /** Breakable: hit points (spells wear it down; it shatters at 0). Omit for indestructible. */
+  hp: positive.optional(),
 });
 
 export const spawnsSchema = z.discriminatedUnion('type', [

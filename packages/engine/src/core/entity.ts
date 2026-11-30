@@ -121,6 +121,20 @@ export interface Obstacle extends EntityBase {
   blocksUnits: boolean;
   blocksProjectiles: boolean;
   color: string | null;
+  /** Breakable obstacles have hit points; null = indestructible. */
+  hp: number | null;
+  maxHp: number | null;
+}
+
+export interface ObstacleOptions {
+  pos: Vec2;
+  radius: number;
+  /** Hit points for a breakable obstacle; omit for indestructible. */
+  hp?: number;
+  color?: string | null;
+  blocksUnits?: boolean;
+  blocksProjectiles?: boolean;
+  renderKey?: string;
 }
 
 /** What happens to a projectile after it hits something. */
@@ -150,6 +164,8 @@ export interface Projectile extends EntityBase {
   expiresAt: number;
   /** Units already hit (projectiles that pass through hit each unit once). */
   hitIds: Set<EntityId>;
+  /** Damage dealt to a breakable obstacle it hits (before `onHitObstacle`). */
+  structureDamage: number;
   hooks: ProjectileHooks;
 }
 
@@ -253,6 +269,8 @@ export interface ProjectileOptions {
   abilityId?: string | null;
   /** Defaults to the owner's team. */
   teamId?: TeamId | null;
+  /** Damage to breakable obstacles it hits (default 0). */
+  structureDamage?: number;
   hooks?: ProjectileHooks;
 }
 

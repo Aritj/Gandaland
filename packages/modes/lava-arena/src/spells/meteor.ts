@@ -7,6 +7,7 @@ import {
   sub,
   type BaseAbilityStats,
 } from '@gandaland/engine';
+import { damageObstaclesIn } from './structures.js';
 
 export interface MeteorStats extends BaseAbilityStats {
   radius: number;
@@ -62,6 +63,7 @@ export const meteor = defineAbility<MeteorStats>({
             w.applyKnockback(unit, scale(dir, s.knockback * falloff), { source, cause });
             w.dealDamage(unit, s.damage, { source, cause });
           }
+          damageObstaclesIn(w, zone.pos, zone.radius, s.damage);
           w.emitEffect({ kind: 'meteor', pos: { ...zone.pos }, radius: zone.radius });
         },
       },

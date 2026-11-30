@@ -43,13 +43,21 @@ validates the file as you type.
   `polygon` (3–64 points).
 - **Terrain types**: `damagePerSecond`, `impassable` (walls, rivers), `blocksProjectiles`,
   `speedMultiplier` (mud/ice), plus look: `color`, `outline`, `emissive` (glowing/animated).
-- **Obstacles**: circles that block units and/or projectiles.
+- **Obstacles**: circles that block units and/or projectiles. Give one an `hp` (e.g. `200`) to
+  make it a breakable boulder: spells wear it down and it shatters at 0.
 - **Spawns**: `ring` spreads teams evenly around a circle with teammates grouped, which works for
-  any number of teams. `fixed` hand-places points per team count.
+  any number of teams. `fixed` hand-places points per team count. Spawn points that land in lava
+  or on an obstacle are moved to the nearest safe spot.
 
 Lava Arena maps additionally need a `lava` terrain type and a **circular** region with
-`"id": "platform"` (it's the part that shrinks). The lava damage value in the file is
+`"id": "platform"`. When the arena shrinks, every region (platform, lakes, islands, bridges)
+scales toward the platform's center. Lava regions on top of the platform make lakes and moats,
+and a later ground region inside a moat makes an island. The lava damage value in the file is
 overridden by the mode's balance config.
+
+Lava Arena also has a **Random** map (the default): `src/map-gen.ts` builds a new symmetric
+layout every round from those same pieces (moats, islands, bridges, lakes, boulders). Tweaking
+the generator is another way to add variety.
 
 ## 2. Register it
 

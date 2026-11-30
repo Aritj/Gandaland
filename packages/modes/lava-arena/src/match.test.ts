@@ -255,6 +255,33 @@ describe('LavaArenaMatch', () => {
     expect(m.state().phase).toBe('matchEnd');
   });
 
+  it('builds a new random layout every round, with everyone spawning on solid ground', () => {
+    const m = setup({ map: 'random' });
+    const layout = () => JSON.stringify(m.match.world.terrain.regions);
+    const first = layout();
+    toShop(m);
+    m.ready('a');
+    m.ready('b');
+    m.run(DT * 2);
+    expect(m.state()).toMatchObject({ phase: 'countdown', round: 2 });
+    expect(layout()).not.toBe(first);
+    for (const u of [m.a, m.b]) expect(m.match.world.terrain.isHazard(u.pos)).toBe(false);
+  });
+
+  it('restores a fixed map (unshrunk) every round', () => {
+    const m = setup({ map: 'classic' });
+    const radius = () => {
+      const r = m.match.world.terrain.region('platform');
+      return r?.shape.type === 'circle' ? r.shape.radius : 0;
+    };
+    m.run(COUNTDOWN + 5.1);
+    expect(radius()).toBeLessThan(520);
+    aliceKillsBob(m);
+    m.run(ROUND_END + LAVA_ARENA_CONFIG.rounds.shopSeconds + DT);
+    expect(m.state().round).toBe(2);
+    expect(radius()).toBe(520);
+  });
+
   it('lets bots shop and ready up on their own', () => {
     const withBot: MatchContext = {
       ...ctx,

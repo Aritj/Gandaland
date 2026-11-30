@@ -283,6 +283,11 @@
           "color": {
             "type": "string",
             "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "hp": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 8000
           }
         },
         "required": ["center", "radius"]

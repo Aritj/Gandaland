@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { testMap } from '../test-utils.js';
 import { entityFromSnapshot, snapshotEntities, timeLeftFraction } from '../net/snapshot.js';
 import { isUnit } from './entity.js';
+import { scaleShape } from '../map/geometry.js';
 import { Teams, FRIENDLY_FIRE } from '../teams/teams.js';
 import { AbilityRegistry, defineAbility } from '../abilities/ability.js';
 import { World } from './world.js';
@@ -181,6 +182,74 @@ describe('zones and links', () => {
       'unit',
       'unit',
     ]);
+  });
+});
+
+describe('breakable obstacles', () => {
+  it('take projectile structure damage and shatter at 0 hp', () => {
+    const w = makeWorld();
+    const shooter = w.spawnUnit({ pos: { x: 200, y: 700 }, teamId: 'red' });
+    const boulder = w.spawnObstacle({ pos: { x: 500, y: 700 }, radius: 30, hp: 100 });
+    const effects: string[] = [];
+    w.events.on('effect', (e) => effects.push(e.kind));
+    const shoot = () =>
+      w.spawnProjectile({
+        owner: shooter,
+        pos: { x: 240, y: 700 },
+        vel: { x: 900, y: 0 },
+        radius: 8,
+        lifetime: 1,
+        renderKey: 'p',
+        structureDamage: 60,
+      });
+    shoot();
+    run(w, 0.5);
+    expect(boulder.hp).toBe(40);
+    shoot();
+    run(w, 0.5);
+    expect(w.get(boulder.id)).toBeUndefined();
+    expect(effects).toEqual(['obstacle-break']);
+  });
+
+  it('ignore damage when indestructible, and come from map data with hp', () => {
+    const w = new World({
+      map: testMap({
+        obstacles: [
+          { center: { x: 300, y: 300 }, radius: 20 },
+          { center: { x: 600, y: 300 }, radius: 20, hp: 50 },
+        ],
+      }),
+    });
+    const [pillar, rock] = [...w.obstacles()];
+    expect(w.damageObstacle(pillar!, 999)).toBe(0);
+    expect(rock).toMatchObject({ hp: 50, maxHp: 50 });
+    expect(w.obstaclesInRadius({ x: 640, y: 300 }, 25)).toEqual([rock]);
+    const snap = snapshotEntities(w).find((e) => e.id === rock!.id);
+    expect(snap).toMatchObject({ kind: 'obstacle', hp: 50, mhp: 50 });
+  });
+});
+
+describe('terrain layouts', () => {
+  it('can be replaced wholesale and scaled about a point', () => {
+    const w = makeWorld();
+    const v = w.terrain.version;
+    w.terrain.setRegions([
+      {
+        id: 'platform',
+        terrain: 'ground',
+        shape: { type: 'circle', center: { x: 500, y: 500 }, radius: 300 },
+      },
+      { terrain: 'lava', shape: { type: 'circle', center: { x: 600, y: 500 }, radius: 50 } },
+    ]);
+    expect(w.terrain.version).toBe(v + 1);
+    expect(w.terrain.isHazard({ x: 600, y: 500 })).toBe(true);
+    expect(w.terrain.isHazard({ x: 450, y: 500 })).toBe(false);
+    const lake = w.terrain.regions[1]!.shape;
+    expect(scaleShape(lake, { x: 500, y: 500 }, 0.5)).toEqual({
+      type: 'circle',
+      center: { x: 550, y: 500 },
+      radius: 25,
+    });
   });
 });
 

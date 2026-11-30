@@ -21,6 +21,7 @@ import {
   type Entity,
   type EntityId,
   type GameEventSnapshot,
+  type ObstacleSnapshot,
   type PlayerId,
   type PlayerInfo,
   type ServerMessageOf,
@@ -155,6 +156,33 @@ export class OnlineGame {
             color: 0xffffff,
             alpha: 0.7 * (1 - t),
           });
+        },
+      })
+      .register('obstacle-break', {
+        // A boulder shattering: chunks flying out and a dust ring.
+        duration: 0.6,
+        draw(g, e, t) {
+          const r = e.radius ?? 30;
+          const fade = 1 - t;
+          g.circle(e.pos.x, e.pos.y, r * (1 + 1.4 * easeOut(t))).stroke({
+            width: 6 * fade + 1,
+            color: 0xa8a29e,
+            alpha: 0.6 * fade,
+          });
+          for (let i = 0; i < 9; i++) {
+            const a = (i / 9) * Math.PI * 2 + 0.4;
+            const d = r * (0.3 + 2 * easeOut(t));
+            const size = (r * 0.28 + (i % 3) * 3) * (1 - t * 0.6);
+            g.rect(
+              e.pos.x + Math.cos(a) * d - size / 2,
+              e.pos.y + Math.sin(a) * d - size / 2,
+              size,
+              size,
+            ).fill({
+              color: i % 2 ? 0x78716c : 0x57534e,
+              alpha: fade,
+            });
+          }
         },
       })
       .register('unit-death', {
@@ -411,6 +439,9 @@ export class OnlineGame {
     }
 
     if (s.terrain) applyTerrainSnapshot(this.predictor.world.terrain, s.terrain);
+    this.predictor.syncObstacles(
+      s.entities.filter((e): e is ObstacleSnapshot => e.kind === 'obstacle'),
+    );
     this.buffer.push(s);
     this.clock.onSnapshot(s.tick);
     this.latest = s;
@@ -655,7 +686,6 @@ export class OnlineGame {
         : 'Down';
     // Red screen edges when low on health.
     this.vignette.style.opacity = alive && frac < 0.35 ? String(1 - frac / 0.35) : '0';
-    this.app.canvas.style.cursor = this.aiming !== null ? 'crosshair' : '';
     this.endButton.hidden = !this.opts.isHost();
     this.abilityBar.update(
       this.latest?.abilities ?? [],

@@ -167,23 +167,93 @@ export const unitRenderer: RenderComponent = {
   },
 };
 
+/** A tiny deterministic random sequence (so each boulder keeps its own look). */
+function seeded(seed: number): () => number {
+  let s = seed * 9301 + 49297;
+  return () => {
+    s = (s * 9301 + 49297) % 233280;
+    return s / 233280;
+  };
+}
+
+/**
+ * Generic obstacle. Indestructible ones are smooth pillars. Breakable ones (with hp) are
+ * lumpy boulders that crack more as they take damage and show an HP bar once hit.
+ */
 export const obstacleRenderer: RenderComponent = {
   create(entity: Entity): EntityView {
     const root = new Container();
+    root.zIndex = -3; // under units (and their name tags), above zones and ropes
     const g = new Graphics();
-    root.addChild(g);
-    const color = isObstacle(entity) && entity.color ? entity.color : '#57534e';
-    g.circle(6, 8, entity.radius).fill({ color: 0x000000, alpha: 0.4 });
-    g.circle(0, 0, entity.radius).fill(color);
-    g.circle(0, 0, entity.radius).stroke({ width: 3, color: 0x1c1917 });
-    g.circle(-entity.radius * 0.3, -entity.radius * 0.3, entity.radius * 0.35).fill({
-      color: 0xffffff,
-      alpha: 0.08,
-    });
+    const bar = new Graphics();
+    root.addChild(g, bar);
+    let drawnHp: number | null | undefined;
+
+    const draw = (o: Entity): void => {
+      if (!isObstacle(o)) return;
+      const r = o.radius;
+      const color = o.color ?? (o.hp !== null ? '#78716c' : '#57534e');
+      g.clear();
+      bar.clear();
+      g.circle(6, 8, r).fill({ color: 0x000000, alpha: 0.4 });
+      if (o.hp === null || o.maxHp === null) {
+        g.circle(0, 0, r).fill(color);
+        g.circle(0, 0, r).stroke({ width: 3, color: 0x1c1917 });
+        g.circle(-r * 0.3, -r * 0.3, r * 0.35).fill({ color: 0xffffff, alpha: 0.08 });
+        return;
+      }
+      // Boulder: a lumpy outline, a few facets, cracks growing with damage.
+      const rand = seeded(o.id);
+      const points: number[] = [];
+      const corners = 9;
+      for (let i = 0; i < corners; i++) {
+        const a = (i / corners) * Math.PI * 2;
+        const rr = r * (0.86 + rand() * 0.2);
+        points.push(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      g.poly(points).fill(color);
+      g.poly(points).stroke({ width: 3, color: 0x1c1917 });
+      for (let i = 0; i < 3; i++) {
+        const a = rand() * Math.PI * 2;
+        const d = r * 0.4 * rand();
+        g.circle(Math.cos(a) * d, Math.sin(a) * d, r * (0.18 + rand() * 0.15)).fill({
+          color: 0x000000,
+          alpha: 0.12,
+        });
+      }
+      g.circle(-r * 0.3, -r * 0.35, r * 0.3).fill({ color: 0xffffff, alpha: 0.1 });
+      const damage = 1 - Math.max(0, o.hp) / o.maxHp;
+      const cracks = Math.ceil(damage * 6);
+      for (let i = 0; i < cracks; i++) {
+        let a = rand() * Math.PI * 2;
+        let x = Math.cos(a) * r * 0.1;
+        let y = Math.sin(a) * r * 0.1;
+        g.moveTo(x, y);
+        for (let k = 0; k < 3; k++) {
+          a += (rand() - 0.5) * 0.9;
+          x += Math.cos(a) * r * 0.3;
+          y += Math.sin(a) * r * 0.3;
+          g.lineTo(x, y);
+        }
+        g.stroke({ width: 2, color: 0x1c1917, alpha: 0.85 });
+      }
+      if (damage > 0) {
+        const w = r * 1.8;
+        bar.roundRect(-w / 2 - 1, -r - 15, w + 2, 7, 2).fill({ color: 0x000000, alpha: 0.75 });
+        bar.roundRect(-w / 2, -r - 14, w * (1 - damage), 5, 2).fill(0xd6d3d1);
+      }
+    };
+    draw(entity);
+    drawnHp = isObstacle(entity) ? entity.hp : null;
+
     return {
       root,
-      update(_entity, pos) {
+      update(e, pos) {
         root.position.set(pos.x, pos.y);
+        if (isObstacle(e) && e.hp !== drawnHp) {
+          drawnHp = e.hp;
+          draw(e);
+        }
       },
     };
   },

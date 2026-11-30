@@ -5,6 +5,8 @@ import {
   dot,
   fromAngle,
   length,
+  lerp,
+  nearestSafeSpot,
   normalize,
   scale,
   statsAt,
@@ -69,6 +71,8 @@ export const BOT_DIFFICULTY: Readonly<Record<BotDifficultyId, BotDifficulty>> = 
 const ATTACKS = ['meteor', 'lightning', 'gravity-well', 'homing-orb', 'boomerang', 'fireball'];
 /** Seconds of observations kept (enough for the slowest reaction). */
 const MEMORY_SECONDS = 1.5;
+/** Pathfinding grid cell size (world units). */
+const GRID_CELL = 40;
 
 interface SeenUnit {
   id: EntityId;
@@ -125,6 +129,8 @@ export class LavaBot implements BotBrain {
   private spotUntil = 0;
   /** Whether it will manage to blink out of the current edge emergency (rolled once each time). */
   private panic: boolean | null = null;
+  /** Walkable cells for pathfinding, for one terrain version. */
+  private grid: { version: number; cols: number; rows: number; walkable: Uint8Array } | null = null;
 
   constructor(private readonly opts: LavaBotOptions) {
     this.difficulty = opts.difficulty ?? BOT_DIFFICULTY.normal;
@@ -144,13 +150,18 @@ export class LavaBot implements BotBrain {
     const fromCenter = length(out);
     const safe = Math.max(60, radius - me.radius - 40);
 
-    // 1. Edge danger. Walking home uses where it is now; the emergency blink waits until it
-    // has noticed being knocked out.
-    if (fromCenter > safe) {
-      const outwardDir = fromCenter > 1 ? scale(out, 1 / fromCenter) : { x: 1, y: 0 };
-      const home = add(center, scale(outwardDir, Math.min(radius * 0.3, fromCenter)));
+    // 1. Danger: standing in lava (a lake, a moat, past the edge) or close to the edge.
+    // Walking to safety uses where it is now; the emergency blink waits until it has noticed.
+    const inLava = world.terrain.isHazard(me.pos);
+    if (inLava || fromCenter > safe) {
+      const inward = fromCenter > 1 ? scale(out, -1 / fromCenter) : { x: 0, y: 0 };
+      const home = nearestSafeSpot(
+        world,
+        inLava ? me.pos : add(me.pos, scale(inward, 80)),
+        me.radius + 8,
+      );
       const blink = this.readySlot(world, me, 'blink');
-      if (blink >= 0 && seen && this.noticedDanger(seen, center, radius, me.radius)) {
+      if (blink >= 0 && seen && this.noticedDanger(world, seen, center, radius, me.radius)) {
         this.panic ??= this.random() < d.defense;
         if (this.panic) {
           return { type: 'cast', slot: blink, target: { kind: 'point', x: home.x, y: home.y } };
@@ -234,12 +245,33 @@ export class LavaBot implements BotBrain {
     return null;
   }
 
-  /** Did it see itself in the lava, or flying out fast? */
-  private noticedDanger(seen: Glimpse, center: Vec2, radius: number, myRadius: number): boolean {
-    const out = sub(seen.me.pos, center);
+  /** Did it see itself in the lava, or flying fast toward lava? */
+  private noticedDanger(
+    world: World,
+    seen: Glimpse,
+    center: Vec2,
+    radius: number,
+    myRadius: number,
+  ): boolean {
+    const { pos, knockbackVel } = seen.me;
+    if (world.terrain.isHazard(pos)) return true;
+    const out = sub(pos, center);
     const fromCenter = length(out);
     if (fromCenter > radius - myRadius * 0.5) return true;
-    return fromCenter > 1 && dot(seen.me.knockbackVel, scale(out, 1 / fromCenter)) > 300;
+    if (fromCenter > 1 && dot(knockbackVel, scale(out, 1 / fromCenter)) > 300) return true;
+    // Knocked toward a lake or a moat.
+    return (
+      length(knockbackVel) > 250 && world.terrain.isHazard(add(pos, scale(knockbackVel, 0.35)))
+    );
+  }
+
+  /** Can it walk straight from `from` to `to` without stepping in lava? */
+  private safePath(world: World, from: Vec2, to: Vec2): boolean {
+    const steps = Math.max(1, Math.ceil(distance(from, to) / 24));
+    for (let i = 1; i <= steps; i++) {
+      if (world.terrain.isHazard(lerp(from, to, i / steps))) return false;
+    }
+    return true;
   }
 
   /** A seen enemy projectile that will hit it soon enough to be worth a shield. */
@@ -307,6 +339,10 @@ export class LavaBot implements BotBrain {
     return typeof value === 'number' ? value : fallback;
   }
 
+  /**
+   * Somewhere to stand: at a comfortable distance from the enemy (or anywhere, without one),
+   * inside the platform, on solid ground, and reachable without wading through lava.
+   */
   private pickSpot(
     world: World,
     me: Unit,
@@ -314,18 +350,104 @@ export class LavaBot implements BotBrain {
     center: Vec2,
     safe: number,
   ): Vec2 {
-    let spot: Vec2;
-    if (enemy) {
-      const fireball = me.abilities.findIndex((s) => s?.abilityId === 'fireball');
-      const keep = this.stat(world, me, fireball, 'range', 400) * 0.75;
-      const away = angleOf(sub(me.pos, enemy.pos)) + (this.random() - 0.5) * 1.2;
-      spot = add(enemy.pos, fromAngle(away, keep));
-    } else {
-      spot = add(center, fromAngle(this.random() * Math.PI * 2, this.random() * safe * 0.6));
+    const fireball = me.abilities.findIndex((s) => s?.abilityId === 'fireball');
+    const keep = this.stat(world, me, fireball, 'range', 400) * 0.75;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      let spot: Vec2;
+      if (enemy) {
+        const away =
+          angleOf(sub(me.pos, enemy.pos)) + (this.random() - 0.5) * (1.2 + attempt * 0.4);
+        spot = add(enemy.pos, fromAngle(away, keep));
+      } else {
+        spot = add(center, fromAngle(this.random() * Math.PI * 2, this.random() * safe * 0.6));
+      }
+      // Stay well inside the platform.
+      const off = sub(spot, center);
+      const max = safe * 0.85;
+      if (length(off) > max) spot = add(center, scale(normalize(off), max));
+      if (world.terrain.isHazard(spot)) continue;
+      const step = this.route(world, me.pos, spot);
+      if (step) return step;
     }
-    // Stay well inside the platform.
-    const off = sub(spot, center);
-    const max = safe * 0.85;
-    return length(off) > max ? add(center, scale(normalize(off), max)) : spot;
+    return nearestSafeSpot(world, me.pos, me.radius + 8); // stay put on solid ground
+  }
+
+  /**
+   * Where to walk next toward `to` without touching lava: straight there if that's safe,
+   * otherwise along a path over solid ground (across bridges, around rings): the farthest
+   * point on it that can be reached in a straight safe line. Null when `to` can't be reached.
+   */
+  private route(world: World, from: Vec2, to: Vec2): Vec2 | null {
+    if (this.safePath(world, from, to)) return to;
+    const grid = this.walkGrid(world);
+    const cell = (p: Vec2): number => {
+      const cx = Math.min(grid.cols - 1, Math.max(0, Math.floor(p.x / GRID_CELL)));
+      const cy = Math.min(grid.rows - 1, Math.max(0, Math.floor(p.y / GRID_CELL)));
+      return cy * grid.cols + cx;
+    };
+    const centerOf = (c: number): Vec2 => ({
+      x: ((c % grid.cols) + 0.5) * GRID_CELL,
+      y: (Math.floor(c / grid.cols) + 0.5) * GRID_CELL,
+    });
+    const start = cell(from);
+    const goal = cell(to);
+    if (!grid.walkable[goal]) return null;
+    // Breadth-first search over walkable cells (8 directions).
+    const cameFrom = new Int32Array(grid.walkable.length).fill(-1);
+    cameFrom[start] = start;
+    const queue = [start];
+    for (let head = 0; head < queue.length && cameFrom[goal] === -1; head++) {
+      const c = queue[head] as number;
+      const cx = c % grid.cols;
+      const cy = Math.floor(c / grid.cols);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if ((dx === 0 && dy === 0) || nx < 0 || ny < 0 || nx >= grid.cols || ny >= grid.rows) {
+            continue;
+          }
+          const n = ny * grid.cols + nx;
+          if (cameFrom[n] !== -1 || !grid.walkable[n]) continue;
+          cameFrom[n] = c;
+          queue.push(n);
+        }
+      }
+    }
+    if (cameFrom[goal] === -1) return null;
+    const path: number[] = [];
+    for (let c = goal; c !== start; c = cameFrom[c] as number) path.push(c);
+    path.reverse(); // from the first step to the goal
+    // Head for the farthest point of the path that's a straight safe walk away.
+    for (let i = path.length - 1; i >= 0; i--) {
+      const p = i === path.length - 1 ? to : centerOf(path[i] as number);
+      if (this.safePath(world, from, p)) return p;
+    }
+    return path.length > 0 ? centerOf(path[0] as number) : null;
+  }
+
+  /** Which coarse grid cells are solid ground (rebuilt when the terrain changes). */
+  private walkGrid(world: World): { cols: number; rows: number; walkable: Uint8Array } {
+    if (this.grid?.version === world.terrain.version) return this.grid;
+    const cols = Math.ceil(world.map.size.width / GRID_CELL);
+    const rows = Math.ceil(world.map.size.height / GRID_CELL);
+    const walkable = new Uint8Array(cols * rows);
+    const m = GRID_CELL * 0.3;
+    for (let cy = 0; cy < rows; cy++) {
+      for (let cx = 0; cx < cols; cx++) {
+        const x = (cx + 0.5) * GRID_CELL;
+        const y = (cy + 0.5) * GRID_CELL;
+        const solid = [
+          [0, 0],
+          [m, 0],
+          [-m, 0],
+          [0, m],
+          [0, -m],
+        ].every(([ox, oy]) => !world.terrain.isHazard({ x: x + (ox ?? 0), y: y + (oy ?? 0) }));
+        walkable[cy * cols + cx] = solid ? 1 : 0;
+      }
+    }
+    this.grid = { version: world.terrain.version, cols, rows, walkable };
+    return this.grid;
   }
 }

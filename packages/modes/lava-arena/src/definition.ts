@@ -8,6 +8,7 @@ import {
   type SettingsOf,
 } from '@gandaland/engine';
 import { LAVA_ARENA_CONFIG, type LavaArenaConfig } from './config.js';
+import { RANDOM_MAP_ID } from './map-gen.js';
 import { LAVA_ARENA_MODE_ID, LAVA_MAPS } from './maps.js';
 import { LAVA_SPELLS } from './spells/index.js';
 
@@ -18,8 +19,12 @@ const isTeams = (s: Readonly<Record<string, unknown>>): boolean => s.format === 
 const fields = {
   map: field.select({
     label: 'Map',
-    default: 'classic',
-    options: LAVA_MAPS.map((m) => ({ value: m.id, label: m.name })),
+    help: 'Random: a new symmetric layout every round, with lava lakes, moats and boulders.',
+    default: RANDOM_MAP_ID,
+    options: [
+      { value: RANDOM_MAP_ID, label: 'Random (new layout each round)' },
+      ...LAVA_MAPS.map((m) => ({ value: m.id, label: m.name })),
+    ],
   }),
   format: field.select({
     label: 'Format',

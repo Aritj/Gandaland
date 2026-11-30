@@ -3,7 +3,12 @@ import { World, type WorldConfig } from '../core/world.js';
 import type { MapDefinition } from '../map/map-schema.js';
 import { distance, type Vec2 } from '../math/vec2.js';
 import type { Command } from './protocol.js';
-import { applyUnitSnapshot, type UnitSnapshot } from './snapshot.js';
+import {
+  applyUnitSnapshot,
+  entityFromSnapshot,
+  type ObstacleSnapshot,
+  type UnitSnapshot,
+} from './snapshot.js';
 
 interface PredictedState {
   pos: Vec2;
@@ -48,6 +53,19 @@ export class LocalPredictor {
 
   get pendingCount(): number {
     return this.pending.length;
+  }
+
+  /**
+   * Match the prediction world's obstacles to the server's (boulders appear, break and get
+   * replaced between rounds), so the local unit bumps into the same things.
+   */
+  syncObstacles(snapshots: readonly ObstacleSnapshot[]): void {
+    const ids = new Set(snapshots.map((s) => s.id));
+    for (const o of [...this.world.obstacles()]) if (!ids.has(o.id)) this.world.remove(o.id);
+    for (const s of snapshots) {
+      const existing = this.world.get(s.id);
+      this.world.entities.set(s.id, entityFromSnapshot(s, existing));
+    }
   }
 
   /** Apply a local input immediately (call right after sending it to the server). */

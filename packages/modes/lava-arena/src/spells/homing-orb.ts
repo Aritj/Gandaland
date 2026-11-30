@@ -10,6 +10,7 @@ import {
   type BaseAbilityStats,
   type Unit,
 } from '@gandaland/engine';
+import { structureDamage } from './structures.js';
 
 export interface HomingOrbStats extends BaseAbilityStats {
   speed: number;
@@ -82,6 +83,7 @@ export const homingOrb = defineAbility<HomingOrbStats>({
       vel: scale(target.dir, s.speed),
       radius: 12,
       lifetime: s.lifetime,
+      structureDamage: structureDamage(s.damage),
       hooks: {
         onUpdate(w, self, dt) {
           let best: Unit | null = null;

@@ -1,5 +1,6 @@
 import {
   World,
+  scaleShape,
   type MapDefinition,
   type Teams,
   type UnitOptions,
@@ -52,14 +53,21 @@ export function spawnWizard(
   });
 }
 
-/** Shrink the platform by one step. Returns the new radius. */
+/**
+ * Shrink the arena by one step: the whole layout (platform, moats, islands, bridges, lakes)
+ * scales toward the platform's center, so rings get thinner and gaps tighter. Stops once the
+ * platform reaches `minRadius`. Returns the platform's new radius.
+ */
 export function shrinkPlatform(world: World, config: LavaArenaConfig = LAVA_ARENA_CONFIG): number {
   const region = world.terrain.region(config.platform.regionId);
   if (!region || region.shape.type !== 'circle') return 0;
-  const radius = Math.max(
-    config.platform.minRadius,
-    region.shape.radius * (1 - config.platform.shrinkFraction),
-  );
-  world.terrain.setRegionShape(config.platform.regionId, { ...region.shape, radius });
+  const { center, radius: before } = region.shape;
+  const radius = Math.max(config.platform.minRadius, before * (1 - config.platform.shrinkFraction));
+  const factor = radius / before;
+  if (factor < 1) {
+    world.terrain.setRegions(
+      world.terrain.regions.map((r) => ({ ...r, shape: scaleShape(r.shape, center, factor) })),
+    );
+  }
   return radius;
 }

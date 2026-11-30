@@ -25,6 +25,12 @@ export interface LavaArenaConfig {
     knockbackGrowth: { enabled: boolean; perDamage: number; max: number };
   };
   killCreditWindowSeconds: number;
+  /** Breakable boulders (random maps place them; map files can too, with `hp`). */
+  boulders: {
+    hp: number;
+    /** Spells deal this many times their normal damage to boulders. */
+    spellDamageMultiplier: number;
+  };
   rounds: {
     count: number;
     countdownSeconds: number;
@@ -72,6 +78,7 @@ export const LAVA_ARENA_CONFIG: LavaArenaConfig = {
     knockbackGrowth: { enabled: false, perDamage: 0.012, max: 3 },
   },
   killCreditWindowSeconds: 6,
+  boulders: { hp: 200, spellDamageMultiplier: 4 },
   rounds: {
     count: 10,
     countdownSeconds: 3,

@@ -1,4 +1,5 @@
 import { add, defineAbility, normalize, scale, type BaseAbilityStats } from '@gandaland/engine';
+import { structureDamage } from './structures.js';
 
 export interface FireballStats extends BaseAbilityStats {
   damage: number;
@@ -40,6 +41,7 @@ export const fireball = defineAbility<FireballStats>({
       vel: scale(target.dir, s.speed),
       radius: s.radius,
       lifetime: s.range / s.speed,
+      structureDamage: structureDamage(s.damage),
       hooks: {
         onHitUnit(w, self, unit) {
           const source = w.projectileOwner(self) ?? self;

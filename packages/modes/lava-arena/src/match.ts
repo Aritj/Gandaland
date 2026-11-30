@@ -12,7 +12,6 @@ import {
   type MatchResult,
   type PlayerId,
   type PlayerInfo,
-  type Shape,
   type TeamDef,
   type TeamId,
   type Unit,
@@ -21,6 +20,7 @@ import {
 } from '@gandaland/engine';
 import { LAVA_ARENA_CONFIG, type LavaArenaConfig } from './config.js';
 import { configForSettings, type LavaArenaSettings } from './definition.js';
+import { RANDOM_MAP_ID, generateLavaLayout, generateLavaMap, type LavaLayout } from './map-gen.js';
 import { getLavaMap } from './maps.js';
 import { SHOP_MESSAGES, parseShopBuy, parseShopReady } from './shop.js';
 import { LAVA_SPELLS, STARTING_LOADOUT } from './spells/index.js';
@@ -71,8 +71,12 @@ export class LavaArenaMatch implements MatchController {
   private readonly roster: PlayerInfo[];
   private readonly teamDefs: TeamDef[];
   private readonly units: Map<PlayerId, Unit>;
-  private readonly spawns: Map<PlayerId, Vec2>;
-  private readonly initialPlatform: Shape | null;
+  private spawns: Map<PlayerId, Vec2>;
+  private readonly ctx: MatchContext;
+  /** "Random" map: a new layout every round. */
+  private readonly randomMap: boolean;
+  /** The map's own layout (round 1, and every round on fixed maps). */
+  private readonly firstLayout: LavaLayout;
   private readonly phases: PhaseMachine<LavaPhase>;
 
   private round = 0;
@@ -94,23 +98,26 @@ export class LavaArenaMatch implements MatchController {
   ) {
     const config = configForSettings(settings, baseConfig);
     this.config = config;
-    this.world = createArenaWorld(
-      getLavaMap(settings.map),
-      config,
-      new Teams(ctx.teams, ctx.friendlyFire),
-      ctx.seed,
-    );
-    this.initialPlatform = this.world.terrain.region(config.platform.regionId)?.shape ?? null;
+    this.ctx = ctx;
+    this.randomMap = settings.map === RANDOM_MAP_ID;
+    const map = this.randomMap ? generateLavaMap(ctx.seed, config) : getLavaMap(settings.map);
+    this.firstLayout = { regions: map.regions, obstacles: map.obstacles, spawns: map.spawns };
+    this.world = createArenaWorld(map, config, new Teams(ctx.teams, ctx.friendlyFire), ctx.seed);
     this.roster = [...ctx.players];
     this.teamDefs = [...ctx.teams];
     this.spawns = playerSpawnPoints(this.world, ctx);
-    this.units = spawnPlayerUnits(this.world, ctx, () => ({
-      renderKey: 'wizard',
-      radius: config.wizard.radius,
-      maxHp: config.wizard.maxHp,
-      moveSpeed: config.wizard.moveSpeed,
-      mass: config.wizard.mass,
-    }));
+    this.units = spawnPlayerUnits(
+      this.world,
+      ctx,
+      () => ({
+        renderKey: 'wizard',
+        radius: config.wizard.radius,
+        maxHp: config.wizard.maxHp,
+        moveSpeed: config.wizard.moveSpeed,
+        mass: config.wizard.mass,
+      }),
+      this.spawns,
+    );
     for (const unit of this.units.values()) {
       STARTING_LOADOUT.forEach((id, slot) => this.world.abilities.grant(unit, slot, id));
     }
@@ -309,14 +316,34 @@ export class LavaArenaMatch implements MatchController {
     this.eliminated = [];
     this.roundKills = new Map();
     this.world.clearTransient(); // projectiles, meteor markers, wells, tethers
-    if (this.initialPlatform) {
-      this.world.terrain.setRegionShape(this.config.platform.regionId, this.initialPlatform);
-    }
+    // A fresh arena: a new layout on Random maps, otherwise the map's own (unshrunk) again.
+    const layout =
+      this.randomMap && this.round > 1
+        ? generateLavaLayout(this.ctx.seed + this.round * 7919, this.config)
+        : this.firstLayout;
+    this.applyLayout(layout);
     for (const [playerId, unit] of this.units) {
       this.respawn(playerId, unit);
       this.world.abilities.resetCooldowns(unit);
       unit.frozen = true;
     }
+  }
+
+  /** Terrain, boulders (all intact again) and spawn points for a round. */
+  private applyLayout(layout: LavaLayout): void {
+    this.world.terrain.setRegions(layout.regions);
+    for (const o of [...this.world.obstacles()]) this.world.remove(o.id);
+    for (const o of layout.obstacles) {
+      this.world.spawnObstacle({
+        pos: o.center,
+        radius: o.radius,
+        color: o.color ?? null,
+        blocksUnits: o.blocksUnits,
+        blocksProjectiles: o.blocksProjectiles,
+        ...(o.hp !== undefined ? { hp: o.hp } : {}),
+      });
+    }
+    this.spawns = playerSpawnPoints(this.world, this.ctx, layout.spawns);
   }
 
   private respawn(playerId: PlayerId, unit: Unit): void {

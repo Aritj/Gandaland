@@ -119,6 +119,9 @@ export interface ObstacleSnapshot {
   color: string | null;
   bu: boolean;
   bp: boolean;
+  /** Breakable obstacles only: hit points and max. */
+  hp?: number;
+  mhp?: number;
 }
 
 export type EntitySnapshot =
@@ -252,6 +255,7 @@ export function snapshotEntity(e: Entity, time = 0): EntitySnapshot {
     color: e.color,
     bu: e.blocksUnits,
     bp: e.blocksProjectiles,
+    ...(e.hp !== null && e.maxHp !== null ? { hp: Math.ceil(e.hp), mhp: e.maxHp } : {}),
   };
 }
 
@@ -396,12 +400,14 @@ export function entityFromSnapshot(s: EntitySnapshot, existing?: Entity): Entity
       vel: { x: s.vx, y: s.vy },
       expiresAt: Infinity,
       hitIds: new Set(),
+      structureDamage: 0,
       hooks: {},
     };
     return projectile;
   }
   if (existing?.kind === 'obstacle' && existing.id === s.id) {
     existing.pos = { x: s.x, y: s.y };
+    existing.hp = s.hp ?? null;
     return existing;
   }
   const obstacle: Obstacle = {
@@ -417,6 +423,8 @@ export function entityFromSnapshot(s: EntitySnapshot, existing?: Entity): Entity
     blocksUnits: s.bu,
     blocksProjectiles: s.bp,
     color: s.color,
+    hp: s.hp ?? null,
+    maxHp: s.mhp ?? null,
   };
   return obstacle;
 }

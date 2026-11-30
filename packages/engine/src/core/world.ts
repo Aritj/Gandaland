@@ -31,6 +31,7 @@ import {
   type Link,
   type LinkOptions,
   type Obstacle,
+  type ObstacleOptions,
   type Projectile,
   type ProjectileOptions,
   type StatusEffect,
@@ -168,23 +169,64 @@ export class World {
     this.rng = new Rng(this.config.seed);
     this.abilities = new AbilitySystem(this, opts.abilities);
     for (const o of opts.map.obstacles) {
-      const obstacle: Obstacle = {
-        id: this.nextId++,
-        kind: 'obstacle',
-        renderKey: 'obstacle',
-        pos: { ...o.center },
+      const obstacle = this.spawnObstacle({
+        pos: o.center,
         radius: o.radius,
-        teamId: null,
-        layers: Layer.Obstacle,
-        collidesWith:
-          (o.blocksUnits ? Layer.Unit : 0) | (o.blocksProjectiles ? Layer.Projectile : 0),
-        mapObstacleId: o.id ?? null,
+        color: o.color ?? null,
         blocksUnits: o.blocksUnits,
         blocksProjectiles: o.blocksProjectiles,
-        color: o.color ?? null,
-      };
-      this.entities.set(obstacle.id, obstacle);
+        ...(o.hp !== undefined ? { hp: o.hp } : {}),
+      });
+      obstacle.mapObstacleId = o.id ?? null;
     }
+  }
+
+  /** Add an obstacle (pillar, boulder...). With `hp` it's breakable. */
+  spawnObstacle(opts: ObstacleOptions): Obstacle {
+    const blocksUnits = opts.blocksUnits ?? true;
+    const blocksProjectiles = opts.blocksProjectiles ?? true;
+    const obstacle: Obstacle = {
+      id: this.nextId++,
+      kind: 'obstacle',
+      renderKey: opts.renderKey ?? 'obstacle',
+      pos: { ...opts.pos },
+      radius: opts.radius,
+      teamId: null,
+      layers: Layer.Obstacle,
+      collidesWith: (blocksUnits ? Layer.Unit : 0) | (blocksProjectiles ? Layer.Projectile : 0),
+      mapObstacleId: null,
+      blocksUnits,
+      blocksProjectiles,
+      color: opts.color ?? null,
+      hp: opts.hp ?? null,
+      maxHp: opts.hp ?? null,
+    };
+    this.entities.set(obstacle.id, obstacle);
+    return obstacle;
+  }
+
+  /**
+   * Damage a breakable obstacle. At 0 hp it shatters: it's removed and an `obstacle-break`
+   * effect is emitted. Returns the damage dealt (0 for indestructible ones).
+   */
+  damageObstacle(obstacle: Obstacle, amount: number): number {
+    if (obstacle.hp === null || amount <= 0 || !this.entities.has(obstacle.id)) return 0;
+    const dealt = Math.min(amount, obstacle.hp);
+    obstacle.hp -= dealt;
+    if (obstacle.hp <= 0) {
+      this.entities.delete(obstacle.id);
+      this.emitEffect({
+        kind: 'obstacle-break',
+        pos: { ...obstacle.pos },
+        radius: obstacle.radius,
+      });
+    }
+    return dealt;
+  }
+
+  /** Obstacles overlapping a circle. */
+  obstaclesInRadius(center: Vec2, radius: number): Obstacle[] {
+    return [...this.obstacles()].filter((o) => distance(o.pos, center) <= radius + o.radius);
   }
 
   // ---- entities -------------------------------------------------------------------------
@@ -235,6 +277,7 @@ export class World {
       vel: { ...opts.vel },
       expiresAt: this.time + opts.lifetime,
       hitIds: new Set(),
+      structureDamage: opts.structureDamage ?? 0,
       hooks: opts.hooks ?? {},
     };
     this.entities.set(p.id, p);
@@ -724,6 +767,9 @@ export class World {
         p.hitIds.add(hit.unit.id);
         response = p.hooks.onHitUnit?.(this, p, hit.unit) ?? 'destroy';
       } else {
+        if (hit.obstacle && p.structureDamage > 0) {
+          this.damageObstacle(hit.obstacle, p.structureDamage);
+        }
         response = p.hooks.onHitObstacle?.(this, p, hit.obstacle) ?? 'destroy';
       }
       if (response === 'destroy' || !this.entities.has(p.id)) {

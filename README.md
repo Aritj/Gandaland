@@ -42,6 +42,12 @@ into lava!", "Double kill!") and listed in the kill feed.
 Lava Arena scoring per round: 1 point per team you outlast, +1 for the last team standing, and
 +1 per kill. Knocking someone into the lava counts as your kill.
 
+The default **Random** map builds a new symmetric arena every round: an outer ring, often a lava
+moat around an inner island (with or without bridges), lava lakes, and breakable boulders
+(200 HP; spells deal 4× damage to them). As the round goes on the whole layout shrinks toward
+the middle, so rings get thinner and gaps tighter. Classic Caldera and Pillars of Ash are
+fixed maps.
+
 Everyone starts with a short-range Fireball (Q), Blink (W) and Shockwave (E, a quick,
 short-range blast with heavy knockback). After each round you get gold (10 for everyone,
 +2 per opponent you outlasted, +3 for the last one standing, +4 per kill) and a 20-second shop

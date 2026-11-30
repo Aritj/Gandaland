@@ -7,6 +7,7 @@ import {
   sub,
   type BaseAbilityStats,
 } from '@gandaland/engine';
+import { damageObstaclesIn } from './structures.js';
 
 export interface ShockwaveStats extends BaseAbilityStats {
   radius: number;
@@ -43,6 +44,7 @@ export const shockwave = defineAbility<ShockwaveStats>({
       world.applyKnockback(unit, scale(dir, s.knockback * falloff), { source: caster, cause });
       world.dealDamage(unit, s.damage, { source: caster, cause });
     }
+    damageObstaclesIn(world, caster.pos, s.radius, s.damage);
     world.emitEffect({ kind: 'shockwave', pos: { ...caster.pos }, radius: s.radius });
   },
   describe: (s) => [

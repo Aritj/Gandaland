@@ -8,6 +8,7 @@ import {
   type BaseAbilityStats,
   type EntityId,
 } from '@gandaland/engine';
+import { structureDamage } from './structures.js';
 
 export interface BoomerangStats extends BaseAbilityStats {
   /** How far it flies before turning back. */
@@ -54,6 +55,7 @@ export const boomerang = defineAbility<BoomerangStats>({
       vel: scale(target.dir, s.speed),
       radius: 13,
       lifetime: outbound * 3.5, // a safety net; normally it's caught
+      structureDamage: structureDamage(s.damage),
       hooks: {
         onUpdate(w, self) {
           if (!returning && w.time >= turnAt) turnBack(self.hitIds);

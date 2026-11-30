@@ -1,4 +1,5 @@
 import { add, defineAbility, scale, type BaseAbilityStats } from '@gandaland/engine';
+import { structureDamage } from './structures.js';
 
 export interface LightningStats extends BaseAbilityStats {
   range: number;
@@ -38,6 +39,8 @@ export const lightning = defineAbility<LightningStats>({
     if (hit?.unit) {
       world.dealDamage(hit.unit, s.damage, { source: caster, cause });
       world.applyKnockback(hit.unit, scale(target.dir, s.knockback), { source: caster, cause });
+    } else if (hit?.obstacle) {
+      world.damageObstacle(hit.obstacle, structureDamage(s.damage));
     }
     world.emitEffect({ kind: 'lightning', pos: from, to: hit?.point ?? to });
   },
