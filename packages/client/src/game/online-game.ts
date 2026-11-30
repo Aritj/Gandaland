@@ -16,7 +16,9 @@ import {
   scale,
   statsAt,
   sub,
+  CALLOUT_TEXT,
   type AbilityDefinition,
+  type Callout,
   type CastTarget,
   type Command,
   type Entity,
@@ -53,6 +55,7 @@ import {
 import type { ServerConnection } from '../net/connection.js';
 import { abilityKeys, keyLabel, onControlsChanged, quickCast, setQuickCast } from './controls.js';
 import { KillAnnouncer } from './kill-announcer.js';
+import { SoundBoard, type EffectSound } from './sound.js';
 
 const NO_PREVIOUS = new Map<EntityId, Vec2>();
 /** Screen pixels kept free at the top for the mode's top bar. */
@@ -111,6 +114,7 @@ export class OnlineGame {
 
   private readonly hud: HTMLDivElement;
   private readonly announcer: KillAnnouncer;
+  private readonly sounds = new SoundBoard();
   private readonly bottomPanel: HTMLDivElement;
   private readonly hpBar: HTMLDivElement;
   private readonly hpFill: HTMLDivElement;
@@ -265,6 +269,7 @@ export class OnlineGame {
     this.hpBar = this.q('.hud-hp');
     this.hpLag = this.q('.hud-hp .lag');
     this.announcer = new KillAnnouncer(this.q('.hud-announce'), this.q('.hud-right'));
+    this.sounds.preload(Object.keys(CALLOUT_TEXT) as Callout[]);
     const qc = this.q<HTMLInputElement>('.quick-cast input');
     qc.checked = quickCast();
     qc.addEventListener('change', () => {
@@ -345,6 +350,7 @@ export class OnlineGame {
     for (const fn of this.cleanups) fn();
     this.modeHud?.destroy();
     this.announcer.destroy();
+    this.sounds.destroy();
     this.abilityBar.destroy();
     this.app.canvas.style.cursor = '';
     this.app.stage.removeChild(this.worldLayer);
@@ -425,7 +431,10 @@ export class OnlineGame {
     this.commands.push({ type: 'cast', slot, target });
     // Immediate local feedback; the actual effect is server-confirmed.
     const me = this.predictor.state;
-    if (me?.alive) this.effects.spawn({ kind: 'cast-flash', pos: { ...me.pos } });
+    if (me?.alive) {
+      this.effects.spawn({ kind: 'cast-flash', pos: { ...me.pos } });
+      this.sounds.effect('cast');
+    }
     return true;
   }
 
@@ -486,6 +495,7 @@ export class OnlineGame {
   private onGameEvent(ev: GameEventSnapshot, s: SnapshotMessage): void {
     if (ev.type === 'effect') {
       this.effects.spawn(ev);
+      this.effectSound(ev.kind, ev.pos, ev.radius);
       return;
     }
     if (ev.type === 'damage') {
@@ -496,6 +506,7 @@ export class OnlineGame {
     const dead = s.entities.find((e) => e.id === ev.unitId);
     if (dead?.kind === 'unit') {
       this.effects.spawn({ kind: 'unit-death', pos: { x: dead.x, y: dead.y }, radius: dead.r });
+      this.effectSound('unit-death', { x: dead.x, y: dead.y });
       this.hazardDamage.delete(dead.id);
       if (dead.id === s.you) this.camera.shake(14);
     }
@@ -527,13 +538,48 @@ export class OnlineGame {
     const hazard = hazardId
       ? (this.predictor.world.terrain.types.get(hazardId)?.name ?? hazardId).toLowerCase()
       : null;
-    this.announcer.announce({
-      victim,
-      killer,
-      spell: spellDef ? { name: spellDef.name, icon: spellDef.icon } : null,
-      hazard,
-      involvesMe: ev.unitId === s.you || (ev.killerId !== null && ev.killerId === s.you),
-    });
+    // Server time (match clock): the client frame clock stalls while the tab is in the background.
+    const at = s.tick * this.tickSeconds;
+    // First blood, multi-kills and streaks are tracked by the server for the whole match.
+    const callouts = ev.callouts;
+    this.announcer.announce(
+      {
+        victim,
+        killer,
+        spell: spellDef ? { name: spellDef.name, icon: spellDef.icon } : null,
+        hazard,
+        involvesMe: ev.unitId === s.you || (ev.killerId !== null && ev.killerId === s.you),
+      },
+      callouts.map((c) => CALLOUT_TEXT[c]),
+      at,
+    );
+    this.sounds.announce(callouts);
+  }
+
+  /** A sound for an effect event, quieter the farther it is from your wizard. */
+  private effectSound(kind: string, pos: Vec2, radius = 0): void {
+    const sound: EffectSound | null =
+      kind === 'meteor'
+        ? 'big-boom'
+        : kind === 'shockwave'
+          ? radius > 150
+            ? 'big-boom'
+            : 'boom'
+          : kind === 'explosion' || kind === 'impact' || kind === 'orb-burst'
+            ? 'boom'
+            : kind === 'lightning'
+              ? 'zap'
+              : kind === 'blink' || kind === 'swap' || kind === 'vanish'
+                ? 'whoosh'
+                : kind === 'obstacle-break'
+                  ? 'crumble'
+                  : kind === 'unit-death'
+                    ? 'death'
+                    : null;
+    if (!sound) return;
+    const me = this.predictor.state;
+    const d = me ? distance(me.pos, pos) : 0;
+    this.sounds.effect(sound, Math.max(0.25, 1 - d / 1400));
   }
 
   /** Damage numbers: red when you're hit, yellow for your hits; lava shown in 5-point chunks. */
@@ -557,7 +603,10 @@ export class OnlineGame {
     const fromMe = ev.sourceId !== null && ev.sourceId === s.you;
     const color = mine ? 0xf87171 : fromMe ? 0xfde047 : 0xe7e5e4;
     this.floatingText.spawn(pos, String(amount), { color, size: 22 + Math.min(14, amount) });
-    if (mine) this.camera.shake(3 + Math.min(9, amount * 0.6));
+    if (mine) {
+      this.camera.shake(3 + Math.min(9, amount * 0.6));
+      this.sounds.effect('hurt');
+    }
   }
 
   // ---- frame --------------------------------------------------------------------------------

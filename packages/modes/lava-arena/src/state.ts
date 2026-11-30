@@ -27,12 +27,27 @@ export interface LavaIncome {
   parts: { label: string; amount: number }[];
 }
 
-/** The receiving player's own economy (other players' gold isn't sent). */
+/** One line of a damage breakdown: someone (null = the lava) and how much, plus the kill. */
+export interface LavaBreakdownEntry {
+  playerId: PlayerId | null;
+  damage: number;
+  killed: boolean;
+}
+
+/** Last round from one player's point of view: who they hurt, and who hurt them. */
+export interface LavaBreakdown {
+  round: number;
+  dealt: LavaBreakdownEntry[];
+  taken: LavaBreakdownEntry[];
+}
+
+/** The receiving player's own economy and round breakdown (not sent to anyone else). */
 export interface LavaWalletState {
   gold: number;
   income: LavaIncome | null;
   /** Done shopping (shop phase). */
   ready: boolean;
+  breakdown: LavaBreakdown | null;
 }
 
 export interface LavaModeState {

@@ -7,9 +7,33 @@ import {
   quickCast,
   setAbilityKeys,
   setQuickCast,
+  setSoundVolume,
+  soundVolume,
+  type SoundChannel,
 } from '../game/controls.js';
 import type { GameClient } from '../state/game-client.js';
 import { cx } from './util.js';
+
+function VolumeSlider({ channel, label }: { channel: SoundChannel; label: string }) {
+  const [value, setValue] = useState(() => Math.round(soundVolume(channel) * 100));
+  return (
+    <label class="volume">
+      <span>{label}</span>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        value={value}
+        onInput={(e) => {
+          const v = Number(e.currentTarget.value);
+          setValue(v);
+          setSoundVolume(channel, v / 100);
+        }}
+      />
+      <span class="muted small">{value === 0 ? 'off' : `${value}%`}</span>
+    </label>
+  );
+}
 
 /**
  * Rebind the spell keys (click a slot, press a key; taking a key another slot uses swaps
@@ -86,6 +110,9 @@ export function ControlsDialog({ client }: { client: GameClient }) {
           />
           Quick cast: a spell key casts at the cursor right away (no aiming click)
         </label>
+        <h3 class="controls-sub">Sound</h3>
+        <VolumeSlider channel="announcer" label="Announcer" />
+        <VolumeSlider channel="effects" label="Effects" />
         <p class="muted small">
           Also: right-click to move, S to stop, Esc to cancel aiming, Tab for the scoreboard, F3 for
           network stats.

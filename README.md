@@ -37,7 +37,18 @@ If your connection drops or you reload the page, you're put back into your lobby
 automatically (the server holds your place for 30 seconds).
 
 Every kill is announced ("Alice killed Bob using 🔥 Fireball", "Alice killed Bob by knockback
-into lava!", "Double kill!") and listed in the kill feed.
+into lava!") and kept in a scrollable kill feed, stamped with the match time. On top of that come
+callouts: First Blood for the first kill of the match; multi-kills, where each kill comes
+within 20 seconds of the last (Double Kill, Triple Kill, and Ownage for 5+ such kills by a
+team, or a solo player, without one of them dying); and kill streaks that carry over between
+rounds and end only when you die (Killing Spree at 3, then Dominating, Mega Kill, Unstoppable,
+Wicked Sick, Monster Kill, Godlike, and Holy Shit at 10+). The server keeps the count, so a
+page reload doesn't lose it. Spells, explosions and deaths have synthesized sound effects. The
+announcer voice needs a sound pack you supply yourself, in `packages/client/public/sounds/`
+(see the README there; the clips aren't in the repo). Set the volumes under **Controls**.
+
+After each round a breakdown lists how much damage you did to whom, and how much each player
+(and the lava) did to you, with a 💀 marking kills.
 
 Lava Arena scoring per round: 1 point per team you outlast, +1 for the last team standing, and
 +1 per kill. Knocking someone into the lava counts as your kill.

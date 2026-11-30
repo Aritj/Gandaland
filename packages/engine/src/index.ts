@@ -24,3 +24,4 @@ export * from './mode/phases.js';
 export * from './mode/settings.js';
 export * from './mode/game-mode.js';
 export * from './mode/bot.js';
+export * from './mode/kill-streaks.js';

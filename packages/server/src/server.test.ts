@@ -58,8 +58,8 @@ describe('MatchRunner', () => {
     seed: 1,
   };
 
-  function setup(onEnd?: () => void) {
-    const parsed = sandboxServer.settings.parse({ dummies: 0 });
+  function setup(onEnd?: () => void, dummies = 0) {
+    const parsed = sandboxServer.settings.parse({ dummies });
     if (!parsed.ok) throw new Error(parsed.error);
     const controller = sandboxServer.createMatch(ctx, parsed.value);
     const runner = new MatchRunner(controller, {
@@ -132,6 +132,27 @@ describe('MatchRunner', () => {
     const server = unitSnap()!;
     expect(predictor.state!.pos.x).toBeCloseTo(server.x, 1);
     expect(predictor.state!.pos.y).toBeCloseTo(server.y, 1);
+  });
+
+  it('sends announcer callouts with deaths, tracked over the whole match', () => {
+    const { runner, a, controller } = setup(undefined, 3);
+    const { world } = controller;
+    const alice = controller.controlledUnit('a')!;
+    const dummies = [...world.units()].filter((u) => u !== alice);
+    const deaths = () =>
+      a.messages.flatMap((m) =>
+        m.type === 'snapshot' ? m.events.filter((e) => e.type === 'death') : [],
+      );
+    runner.step();
+    for (const d of dummies.slice(0, 3)) {
+      world.dealDamage(d, 9999, { source: alice, cause: 'ability:fireball' });
+      runner.step();
+    }
+    expect(deaths().map((e) => (e.type === 'death' ? e.callouts : []))).toEqual([
+      ['first-blood'],
+      ['double-kill'],
+      ['triple-kill', 'killing-spree'],
+    ]);
   });
 
   it('ends when the controller reports a result', () => {

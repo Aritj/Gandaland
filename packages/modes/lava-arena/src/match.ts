@@ -31,6 +31,8 @@ import type {
   LavaPlayerStats,
   LavaRoundSummary,
   LavaWalletState,
+  LavaBreakdown,
+  LavaBreakdownEntry,
 } from './state.js';
 import { createArenaWorld, shrinkPlatform } from './world.js';
 
@@ -53,6 +55,10 @@ const BOT_WISH_LIST = [
 ];
 
 type SharedState = Omit<LavaModeState, 'you'>;
+
+/** Stands in for "the lava" as a source of damage and kills in round breakdowns. */
+const LAVA = '~lava';
+const pairKey = (from: string, to: string): string => `${from}|${to}`;
 
 /**
  * Lava Arena: a match is a series of rounds. Each round everyone respawns on a fresh platform,
@@ -88,6 +94,12 @@ export class LavaArenaMatch implements MatchController {
   /** Teams knocked out this round, in order. */
   private eliminated: TeamId[] = [];
   private roundKills = new Map<PlayerId, number>();
+  /** This round's damage by "from|to" (from: a player id, or LAVA). */
+  private readonly roundDamage = new Map<string, number>();
+  /** This round's kills, as "killer|victim" (killer: a player id, or LAVA). */
+  private readonly roundKillPairs = new Set<string>();
+  /** Last round's breakdown per player. */
+  private readonly breakdowns = new Map<PlayerId, LavaBreakdown>();
   private lastRound: LavaRoundSummary | null = null;
   private cachedState: { tick: number; state: SharedState } | null = null;
 
@@ -275,7 +287,12 @@ export class LavaArenaMatch implements MatchController {
   private walletState(playerId: PlayerId): LavaWalletState | null {
     const w = this.wallets.get(playerId);
     if (!w) return null;
-    return { gold: w.gold, income: w.income, ready: this.shopReady.has(playerId) };
+    return {
+      gold: w.gold,
+      income: w.income,
+      ready: this.shopReady.has(playerId),
+      breakdown: this.breakdowns.get(playerId) ?? null,
+    };
   }
 
   // ---- shop ----------------------------------------------------------------------------------
@@ -315,6 +332,8 @@ export class LavaArenaMatch implements MatchController {
     this.round++;
     this.eliminated = [];
     this.roundKills = new Map();
+    this.roundDamage.clear();
+    this.roundKillPairs.clear();
     this.world.clearTransient(); // projectiles, meteor markers, wells, tethers
     // A fresh arena: a new layout on Random maps, otherwise the map's own (unshrunk) again.
     const layout =
@@ -402,6 +421,7 @@ export class LavaArenaMatch implements MatchController {
     }
     this.lastRound = { round: this.round, placements, pointsGained, winnerTeamId };
     this.payRound(outlasted, winnerTeamId);
+    this.buildBreakdowns();
   }
 
   /** Gold for every player still in the match, itemized so the shop can show why. */
@@ -435,17 +455,61 @@ export class LavaArenaMatch implements MatchController {
       const ks = this.stats.get(killer.playerId);
       if (ks) ks.kills++;
       this.roundKills.set(killer.playerId, (this.roundKills.get(killer.playerId) ?? 0) + 1);
+      this.roundKillPairs.add(pairKey(killer.playerId, victim.playerId));
+    } else if (e.cause.startsWith('hazard:')) {
+      this.roundKillPairs.add(pairKey(LAVA, victim.playerId)); // nobody to blame but the lava
     }
     this.checkElimination(victim.teamId);
   }
 
   private onDamage(e: DamageEvent): void {
-    if (this.phases.current !== 'round' || e.sourceId === null || e.sourceId === e.targetId) return;
-    const source = this.world.getUnit(e.sourceId);
+    if (this.phases.current !== 'round') return;
+    const source = e.sourceId !== null ? this.world.getUnit(e.sourceId) : undefined;
     const target = this.world.getUnit(e.targetId);
-    if (!source?.playerId || !target || !this.world.isEnemy(source, target)) return;
+    if (!target?.playerId) return;
+    // Round breakdown: player → player, or the lava → player.
+    const from = source?.playerId ?? (e.cause.startsWith('hazard:') ? LAVA : null);
+    if (from !== null && from !== target.playerId) {
+      const key = pairKey(from, target.playerId);
+      this.roundDamage.set(key, (this.roundDamage.get(key) ?? 0) + e.amount);
+    }
+    if (!source?.playerId || source === target || !this.world.isEnemy(source, target)) return;
     const s = this.stats.get(source.playerId);
     if (s) s.damage += e.amount;
+  }
+
+  /** Each player's view of the round: who they hurt (and killed), who hurt (and killed) them. */
+  private buildBreakdowns(): void {
+    const pairs = new Set([...this.roundDamage.keys(), ...this.roundKillPairs]);
+    const lines = [...pairs].map((key) => {
+      const [from = '', to = ''] = key.split('|');
+      return {
+        from,
+        to,
+        damage: Math.round(this.roundDamage.get(key) ?? 0),
+        killed: this.roundKillPairs.has(key),
+      };
+    });
+    const byDamage = (a: LavaBreakdownEntry, b: LavaBreakdownEntry): number =>
+      Number(b.killed) - Number(a.killed) || b.damage - a.damage;
+    this.breakdowns.clear();
+    for (const p of this.roster) {
+      this.breakdowns.set(p.id, {
+        round: this.round,
+        dealt: lines
+          .filter((l) => l.from === p.id)
+          .map((l) => ({ playerId: l.to, damage: l.damage, killed: l.killed }))
+          .sort(byDamage),
+        taken: lines
+          .filter((l) => l.to === p.id)
+          .map((l) => ({
+            playerId: l.from === LAVA ? null : l.from,
+            damage: l.damage,
+            killed: l.killed,
+          }))
+          .sort(byDamage),
+      });
+    }
   }
 
   private checkElimination(teamId: TeamId | null): void {

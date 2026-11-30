@@ -1,6 +1,6 @@
 import type { ClientModeContext, ModeHud } from '@gandaland/client-kit';
-import type { TeamId } from '@gandaland/engine';
-import type { LavaModeState } from '../state.js';
+import type { PlayerId, TeamId } from '@gandaland/engine';
+import type { LavaBreakdownEntry, LavaModeState } from '../state.js';
 import { css, el, goldAmount } from './dom.js';
 import { ShopPanel } from './shop-panel.js';
 
@@ -28,7 +28,10 @@ export function createLavaHud(ctx: ClientModeContext): ModeHud {
   const shop = new ShopPanel(ctx);
   const board = el('div', 'lava-board');
   board.hidden = true;
-  root.append(top, center, shop.root, board);
+  const breakdown = el('div', 'lava-breakdown');
+  breakdown.hidden = true;
+  let breakdownKey = '';
+  root.append(top, center, shop.root, board, breakdown);
   ctx.hud.appendChild(root);
   let shownGold: number | null = null;
 
@@ -91,9 +94,68 @@ export function createLavaHud(ctx: ClientModeContext): ModeHud {
     return box;
   }
 
+  /** A player's name in their team color, or the lava. */
+  function who(id: PlayerId | null): HTMLElement {
+    if (id === null) return el('span', 'lava-name', '🌋 Lava');
+    const p = ctx.players().find((x) => x.id === id);
+    const name = el('span', '', p?.name ?? '?');
+    if (p) name.style.color = teamColor(p.teamId);
+    return name;
+  }
+
+  function breakdownColumn(
+    title: string,
+    rows: LavaBreakdownEntry[],
+    empty: string,
+    killWord: string,
+  ): HTMLElement {
+    const col = el('div', 'bd-col');
+    col.append(el('h4', '', title));
+    if (rows.length === 0) col.append(el('div', 'bd-empty', empty));
+    const total = rows.reduce((n, r) => n + r.damage, 0);
+    for (const r of rows) {
+      const row = el('div', 'bd-row');
+      const name = el('span', 'bd-name');
+      name.append(who(r.playerId));
+      if (r.killed) {
+        const skull = el('span', 'bd-kill', ' 💀');
+        skull.title = killWord;
+        name.append(skull);
+      }
+      const bar = el('span', 'bd-bar');
+      bar.style.width = `${total > 0 ? Math.round((r.damage / total) * 100) : 0}%`;
+      row.append(bar, name, el('span', 'bd-dmg', String(r.damage)));
+      col.append(row);
+    }
+    if (rows.length > 1) {
+      const sum = el('div', 'bd-row bd-total');
+      sum.append(el('span', 'bd-name', 'Total'), el('span', 'bd-dmg', String(total)));
+      col.append(sum);
+    }
+    return col;
+  }
+
+  /** Last round's damage, both ways: shown from the end of a round until the next one starts. */
+  function renderBreakdown(s: LavaModeState): void {
+    const b = s.you?.breakdown ?? null;
+    const show = b !== null && ['roundEnd', 'shop', 'matchEnd', 'over'].includes(s.phase);
+    breakdown.hidden = !show;
+    root.classList.toggle('with-breakdown', show);
+    if (!show) return;
+    const key = JSON.stringify(b);
+    if (key === breakdownKey) return;
+    breakdownKey = key;
+    breakdown.replaceChildren(
+      el('h3', '', `Round ${b.round} breakdown`),
+      breakdownColumn('You hit', b.dealt, 'Nobody', 'You killed them'),
+      breakdownColumn('Hit you', b.taken, 'Nobody: untouched!', 'They killed you'),
+    );
+  }
+
   function render(): void {
     if (!state) return;
     const s = state;
+    renderBreakdown(s);
     const left = s.timeLeft !== null ? Math.max(0, s.timeLeft - stateAge) : null;
 
     // Top bar

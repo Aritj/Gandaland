@@ -1,20 +1,25 @@
-import { describeKill, multiKillName, type KillInfo } from './kill-text.js';
+import { describeKill, type KillInfo } from './kill-text.js';
 
 export type { KillInfo } from './kill-text.js';
 
 const BANNER_SECONDS = 3.2;
-const FEED_SECONDS = 8;
-const MULTI_KILL_SECONDS = 4;
+/** Kill feed entries kept (the whole match, in practice). */
+const FEED_KEEP = 200;
+
+const clock = (seconds: number): string => {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
 
 /**
- * The kill announcer: a banner under the top bar ("Alice killed Bob using 🔥 Fireball",
- * "Alice killed Bob by knockback into lava!", "Double kill!") and a compact kill feed.
- * Text goes in through textContent only (names are player input).
+ * The kill announcer: a banner under the top bar ("Alice killed Bob using 🔥 Fireball", with
+ * callouts like "Double Kill!" or "Godlike!" above it) and a kill feed that keeps every kill of
+ * the match, newest first, scrollable. Text goes in through textContent only (names are
+ * player input).
  */
 export class KillAnnouncer {
   private readonly banner: HTMLDivElement;
   private readonly feed: HTMLDivElement;
-  private readonly streaks = new Map<string, { count: number; at: number }>();
 
   constructor(bannerHost: HTMLElement, feedHost: HTMLElement) {
     this.banner = document.createElement('div');
@@ -22,12 +27,14 @@ export class KillAnnouncer {
     bannerHost.appendChild(this.banner);
     this.feed = document.createElement('div');
     this.feed.className = 'hud-killfeed';
+    this.feed.title = 'Every kill this match (scroll for older ones)';
     feedHost.appendChild(this.feed);
   }
 
-  announce(info: KillInfo): void {
-    this.showBanner(info);
-    this.addToFeed(info);
+  /** @param callouts lines to shout above the kill ("Double Kill!", "Godlike!") */
+  announce(info: KillInfo, callouts: readonly string[], matchSeconds: number): void {
+    this.showBanner(info, callouts);
+    this.addToFeed(info, matchSeconds);
   }
 
   destroy(): void {
@@ -35,14 +42,13 @@ export class KillAnnouncer {
     this.feed.remove();
   }
 
-  private showBanner(info: KillInfo): void {
+  private showBanner(info: KillInfo, callouts: readonly string[]): void {
     const entry = document.createElement('div');
     entry.className = `announce${info.involvesMe ? ' mine' : ''}`;
-    const multi = multiKillName(info.killer ? this.bumpStreak(info.killer.name) : 0);
-    if (multi) {
+    for (const text of callouts) {
       const callout = document.createElement('div');
       callout.className = 'multi';
-      callout.textContent = multi;
+      callout.textContent = text;
       entry.appendChild(callout);
     }
     const line = document.createElement('div');
@@ -56,45 +62,35 @@ export class KillAnnouncer {
       line.appendChild(span);
     }
     entry.appendChild(line);
-    entry.style.animationDuration = `${BANNER_SECONDS}s`;
+    const seconds = BANNER_SECONDS + callouts.length * 0.6;
+    entry.style.animationDuration = `${seconds}s`;
     this.banner.prepend(entry);
     while (this.banner.childElementCount > 3) this.banner.lastElementChild?.remove();
-    setTimeout(() => entry.remove(), BANNER_SECONDS * 1000);
+    setTimeout(() => entry.remove(), seconds * 1000);
   }
 
-  private addToFeed(info: KillInfo): void {
+  private addToFeed(info: KillInfo, matchSeconds: number): void {
     const row = document.createElement('div');
     if (info.involvesMe) row.className = 'mine';
-    const name = (who: { name: string; color: string }): HTMLSpanElement => {
-      const span = document.createElement('span');
-      span.className = 'name';
-      span.textContent = who.name;
-      span.style.color = who.color;
-      return span;
+    const span = (cls: string, text: string, color?: string, title?: string): HTMLSpanElement => {
+      const s = document.createElement('span');
+      s.className = cls;
+      s.textContent = text;
+      if (color) s.style.color = color;
+      if (title) s.title = title;
+      return s;
     };
-    const icon = (text: string, title: string): HTMLSpanElement => {
-      const span = document.createElement('span');
-      span.className = 'how';
-      span.textContent = text;
-      span.title = title;
-      return span;
-    };
-    if (info.killer) row.appendChild(name(info.killer));
-    if (info.spell) row.appendChild(icon(info.spell.icon, info.spell.name));
-    if (info.hazard) row.appendChild(icon('🌋', `into the ${info.hazard}`));
-    if (!info.killer && !info.spell && !info.hazard) row.appendChild(icon('💀', 'died'));
-    row.appendChild(name(info.victim));
+    row.appendChild(span('time', clock(matchSeconds)));
+    if (info.killer) row.appendChild(span('name', info.killer.name, info.killer.color));
+    if (info.spell) row.appendChild(span('how', info.spell.icon, undefined, info.spell.name));
+    if (info.hazard) row.appendChild(span('how', '🌋', undefined, `into the ${info.hazard}`));
+    if (!info.killer && !info.spell && !info.hazard)
+      row.appendChild(span('how', '💀', undefined, 'died'));
+    row.appendChild(span('name', info.victim.name, info.victim.color));
+    // Keep the reader's place if they've scrolled down to older kills.
+    const atTop = this.feed.scrollTop <= 2;
     this.feed.prepend(row);
-    while (this.feed.childElementCount > 6) this.feed.lastElementChild?.remove();
-    setTimeout(() => row.remove(), FEED_SECONDS * 1000);
-  }
-
-  /** Kills in a row by the same player within a few seconds of each other. */
-  private bumpStreak(killer: string): number {
-    const now = performance.now() / 1000;
-    const s = this.streaks.get(killer);
-    const count = s && now - s.at <= MULTI_KILL_SECONDS ? s.count + 1 : 1;
-    this.streaks.set(killer, { count, at: now });
-    return count;
+    if (!atTop) this.feed.scrollTop += row.offsetHeight + 4;
+    while (this.feed.childElementCount > FEED_KEEP) this.feed.lastElementChild?.remove();
   }
 }

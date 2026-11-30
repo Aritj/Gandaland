@@ -2,7 +2,11 @@ import {
   snapshotAbilities,
   snapshotEntities,
   snapshotTerrain,
+  KillTracker,
   type BotBrain,
+  type Callout,
+  type Combatant,
+  type EntityId,
   type Command,
   type EntitySnapshot,
   type GameEventSnapshot,
@@ -64,6 +68,8 @@ export class MatchRunner {
   private readonly players = new Map<PlayerId, RunnerPlayer>();
   private readonly bots = new Map<PlayerId, BotBrain>();
   private readonly events: GameEventSnapshot[] = [];
+  /** First blood, multi-kills and streaks for the whole match (they carry across rounds). */
+  private readonly kills = new KillTracker();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
   private ended = false;
@@ -75,9 +81,25 @@ export class MatchRunner {
     this.tickMs = 1000 / opts.tickRate;
     const { events } = controller.world;
     events.on('damage', (e) => this.events.push({ type: 'damage', ...e }));
-    events.on('death', (e) => this.events.push({ type: 'death', ...e }));
+    events.on('death', (e) =>
+      this.events.push({ type: 'death', ...e, callouts: this.callouts(e) }),
+    );
     events.on('cast', (e) => this.events.push({ type: 'cast', ...e }));
     events.on('effect', (e) => this.events.push({ type: 'effect', ...e }));
+  }
+
+  /** The announcer callouts a death earns its killer (none without a killer). */
+  private callouts(e: { unitId: EntityId; killerId: EntityId | null }): Callout[] {
+    const { world } = this.controller;
+    const who = (id: EntityId): Combatant => {
+      const unit = world.getUnit(id);
+      return { id: unit?.playerId ?? `unit:${id}`, teamId: unit?.teamId ?? null };
+    };
+    if (e.killerId === null || e.killerId === e.unitId) {
+      this.kills.died(who(e.unitId));
+      return [];
+    }
+    return this.kills.kill(who(e.killerId), who(e.unitId), world.tick / this.opts.tickRate);
   }
 
   get playerCount(): number {

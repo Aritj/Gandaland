@@ -121,6 +121,31 @@ describe('LavaArenaMatch', () => {
     });
   });
 
+  it('breaks down who damaged whom last round, lava included', () => {
+    const m = setup();
+    m.run(COUNTDOWN);
+    m.match.world.dealDamage(m.b, 12, { source: m.a, cause: 'ability:fireball' });
+    m.match.world.dealDamage(m.b, 8.4, { source: m.a, cause: 'ability:fireball' });
+    m.match.world.dealDamage(m.a, 5, { source: m.b, cause: 'ability:shockwave' });
+    m.match.world.dealDamage(m.b, 3, { cause: 'hazard:lava' });
+    expect(m.state('a').you?.breakdown).toBeNull(); // nothing until the round is over
+    aliceKillsBob(m);
+    m.run(DT);
+    expect(m.state('a').you?.breakdown).toEqual({
+      round: 1,
+      dealt: [{ playerId: 'b', damage: 20, killed: true }],
+      taken: [{ playerId: 'b', damage: 5, killed: false }],
+    });
+    expect(m.state('b').you?.breakdown).toEqual({
+      round: 1,
+      dealt: [{ playerId: 'a', damage: 5, killed: false }],
+      taken: [
+        { playerId: 'a', damage: 20, killed: true },
+        { playerId: null, damage: 3, killed: false },
+      ],
+    });
+  });
+
   it('uses the lobby gold-per-round setting', () => {
     const m = setup({ roundGold: 25 });
     toShop(m);

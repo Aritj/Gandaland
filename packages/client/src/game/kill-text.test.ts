@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeKill, multiKillName, type KillInfo } from './kill-text.js';
+import { describeKill, type KillInfo } from './kill-text.js';
 
 const alice = { name: 'Alice', color: '#f00' };
 const bob = { name: 'Bob', color: '#00f' };
@@ -44,16 +44,5 @@ describe('kill announcements', () => {
       involvesMe: false,
     });
     expect(pieces.filter((p) => p.color).map((p) => p.text)).toEqual(['Alice', 'Bob']);
-  });
-
-  it('name quick kill streaks', () => {
-    expect([1, 2, 3, 4, 5, 9].map(multiKillName)).toEqual([
-      '',
-      'Double kill!',
-      'Triple kill!',
-      'Quadra kill!',
-      'Rampage!',
-      'Rampage!',
-    ]);
   });
 });

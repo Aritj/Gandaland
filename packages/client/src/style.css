@@ -737,12 +737,29 @@ input[type='checkbox'] {
 
 /* ---------- kill feed and announcer ---------- */
 
+/* Every kill of the match, newest first; scroll for older ones. */
 .hud-killfeed {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
+  max-height: 38vh;
+  overflow-y: auto;
+  padding-right: 2px;
   font-size: 13px;
+  pointer-events: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #57534e transparent;
+}
+
+.hud-killfeed:empty {
+  display: none;
+}
+
+.hud-killfeed .time {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .hud-killfeed > div {
@@ -967,6 +984,19 @@ input[type='checkbox'] {
   box-shadow: 0 0 0 1px #fbbf24;
 }
 
+.controls .controls-sub {
+  margin: 14px 0 4px;
+  font-size: 14px;
+}
+
+.controls .volume {
+  display: grid;
+  grid-template-columns: 90px 1fr 44px;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0;
+}
+
 .controls .check {
   display: flex;
   align-items: center;
@@ -1098,6 +1128,104 @@ input[type='checkbox'] {
   width: 10px;
   height: 10px;
   border-radius: 50%;
+}
+
+/* Post-round damage breakdown, left of the shop / results. */
+.lava-breakdown {
+  position: absolute;
+  top: 64px;
+  left: 16px;
+  width: 270px;
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+  padding: 12px 14px;
+  background: rgba(14, 9, 8, 0.9);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  text-shadow: none;
+  font-size: 13px;
+  pointer-events: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #57534e transparent;
+}
+
+.lava-breakdown h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.lava-breakdown h4 {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.lava-breakdown .bd-row {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.lava-breakdown .bd-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(249, 115, 22, 0.16);
+  pointer-events: none;
+}
+
+.lava-breakdown .bd-col:last-child .bd-bar {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.lava-breakdown .bd-name,
+.lava-breakdown .bd-dmg {
+  position: relative;
+}
+
+.lava-breakdown .bd-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.lava-breakdown .bd-dmg {
+  font-variant-numeric: tabular-nums;
+}
+
+.lava-breakdown .bd-total {
+  margin-top: 2px;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--muted);
+}
+
+.lava-breakdown .bd-total .bd-name {
+  font-weight: 500;
+}
+
+.lava-breakdown .bd-empty {
+  padding: 3px 6px;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.lava-breakdown .lava-name {
+  color: #fb923c;
+}
+
+/* Make room for the breakdown beside the shop. */
+.lava-hud.with-breakdown .lava-shop {
+  left: calc(50% + 150px);
+  width: min(860px, calc(100vw - 340px));
 }
 
 .gold {

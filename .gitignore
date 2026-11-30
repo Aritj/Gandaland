@@ -10,3 +10,7 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Local sound packs: kept out of the repo (third-party audio). See the README in that folder.
+packages/client/public/sounds/*
+!packages/client/public/sounds/README.md

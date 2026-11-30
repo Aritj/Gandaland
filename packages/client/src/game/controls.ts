@@ -54,6 +54,23 @@ export function setQuickCast(on: boolean): void {
   window.dispatchEvent(new Event(CHANGED_EVENT));
 }
 
+export type SoundChannel = 'announcer' | 'effects';
+const VOLUME_DEFAULTS: Record<SoundChannel, number> = { announcer: 0.8, effects: 0.5 };
+
+/** Volume 0..1 for a sound channel. */
+export function soundVolume(channel: SoundChannel): number {
+  const raw = Number(localStorage.getItem(`gandaland.volume.${channel}`));
+  const stored = localStorage.getItem(`gandaland.volume.${channel}`);
+  return stored !== null && Number.isFinite(raw)
+    ? Math.min(1, Math.max(0, raw))
+    : VOLUME_DEFAULTS[channel];
+}
+
+export function setSoundVolume(channel: SoundChannel, volume: number): void {
+  localStorage.setItem(`gandaland.volume.${channel}`, String(Math.min(1, Math.max(0, volume))));
+  window.dispatchEvent(new Event(CHANGED_EVENT));
+}
+
 /** Run `fn` whenever keys or quick cast change (e.g. a running match). Returns unsubscribe. */
 export function onControlsChanged(fn: () => void): () => void {
   window.addEventListener(CHANGED_EVENT, fn);

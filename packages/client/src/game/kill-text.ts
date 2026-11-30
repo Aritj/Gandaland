@@ -36,11 +36,3 @@ export function describeKill(info: KillInfo): TextPiece[] {
   }
   return hazard ? [v, { text: ` fell into the ${hazard}` }] : [v, { text: ' died' }];
 }
-
-const MULTI_KILL_NAMES = ['', '', 'Double kill!', 'Triple kill!', 'Quadra kill!'];
-
-/** "Double kill!" and friends for the n-th kill in a quick streak (empty below 2). */
-export function multiKillName(streak: number): string {
-  if (streak < 2) return '';
-  return MULTI_KILL_NAMES[streak] ?? 'Rampage!';
-}

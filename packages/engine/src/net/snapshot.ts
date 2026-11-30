@@ -15,6 +15,7 @@ import type { EntityId, PlayerId, TeamId } from '../core/ids.js';
 import type { EngineEvents, World } from '../core/world.js';
 import { cloneShape } from '../map/geometry.js';
 import type { TerrainType } from '../map/map-schema.js';
+import type { Callout } from '../mode/kill-streaks.js';
 import type { RuntimeRegion, Terrain } from '../map/terrain.js';
 
 /** Wire format for entities. Short keys keep snapshots small; numbers are rounded. */
@@ -136,7 +137,8 @@ export interface TerrainSnapshot {
 /** Gameplay events forwarded to clients (effects, kill feed, sounds). */
 export type GameEventSnapshot =
   | ({ type: 'damage' } & EngineEvents['damage'])
-  | ({ type: 'death' } & EngineEvents['death'])
+  /** Death events carry the announcer's callouts for the kill (first blood, streaks...). */
+  | ({ type: 'death'; callouts: Callout[] } & EngineEvents['death'])
   | ({ type: 'cast' } & EngineEvents['cast'])
   | ({ type: 'effect' } & EngineEvents['effect']);
 
