@@ -24,6 +24,7 @@ export const fireball = defineAbility<FireballStats>({
   icon: '🔥', // emoji/letters until real icons exist
   color: 0xf97316, // ability bar border and aim line
   targeting: 'direction', // 'direction' | 'point' | 'unit' | 'self'
+  // targetsObstacles: true, // 'unit' only: boulders and pillars can be clicked too (Tether)
   cost: 0, // shop price for level 1 (0: everyone starts with it)
   upgradeCosts: [6, 8, 10, 12], // to level 2, 3, 4, 5
   levels: [

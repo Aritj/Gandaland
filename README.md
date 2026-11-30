@@ -65,18 +65,18 @@ short-range blast with heavy knockback). After each round you get gold (10 for e
 to upgrade your spells or buy new ones into your free slots (R, D, F). The shop ends early
 once everyone clicks Ready. Shop time and gold per round are lobby settings.
 
-| Shop spell   | What it does                                                              |
-| ------------ | ------------------------------------------------------------------------- |
-| Homing Orb   | Slow orb that curves toward the nearest enemy it can see                  |
-| Boomerang    | Flies out and comes back, hitting enemies both ways                       |
-| Lightning    | Instant bolt that strikes the first enemy in a line                       |
-| Thrust       | Dash forward; ram an enemy to knock them back hard                        |
-| Swap         | Click a player to trade places and momentum with them                     |
-| Tether       | Click a player to tie you together with an elastic rope that pulls you in |
-| Meteor       | Lands on a spot after a short warning, hurling everyone under it outward  |
-| Gravity Well | Vortex that drags enemies toward its center for a few seconds             |
-| Spell Shield | Briefly reflects enemy projectiles back, as yours                         |
-| Invisibility | Vanish from enemy view (their clients get no position) until you cast     |
+| Shop spell   | What it does                                                                                                             |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| Homing Orb   | Slow orb that curves toward the nearest enemy it can see                                                                 |
+| Boomerang    | Flies out and comes back, hitting enemies both ways                                                                      |
+| Lightning    | Instant bolt that strikes the first enemy in a line                                                                      |
+| Thrust       | Dash forward; ram an enemy to knock them back hard                                                                       |
+| Swap         | Click a player to trade places and momentum with them                                                                    |
+| Tether       | Click a player to tie you together with an elastic rope that pulls you in, or a boulder or pillar to reel yourself to it |
+| Meteor       | Lands on a spot after a short warning, hurling everyone under it outward                                                 |
+| Gravity Well | Vortex that drags enemies toward its center for a few seconds                                                            |
+| Spell Shield | Briefly reflects enemy projectiles back, as yours                                                                        |
+| Invisibility | Vanish from enemy view (their clients get no position) until you cast                                                    |
 
 **Sandbox** is the test bench: an open meadow with no lava where a panel lets you add any spell,
 level it up or down, turn cooldowns off, and place or remove practice dummies.

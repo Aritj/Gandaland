@@ -218,6 +218,36 @@ describe('shop spells', () => {
     expect([...world.links()]).toHaveLength(0);
   });
 
+  it('Tether on an obstacle pulls only you, and snaps when the boulder breaks', () => {
+    const { world, wizard, cast, run } = arena();
+    const me = wizard(500, 800, 'red');
+    const boulder = world.spawnObstacle({ pos: { x: 900, y: 800 }, radius: 40, hp: 200 });
+    expect(cast(me, 'tether', { kind: 'obstacle', id: boulder.id })).toBeNull();
+    expect([...world.links()]).toHaveLength(1);
+    run(0.5);
+    expect(me.pos.x).toBeGreaterThan(560); // reeled in
+    expect(boulder.pos).toEqual({ x: 900, y: 800 }); // the boulder doesn't budge
+    world.damageObstacle(boulder, 999);
+    run(DT * 2);
+    expect([...world.links()]).toHaveLength(0);
+  });
+
+  it('Tether can anchor to an indestructible pillar, but only in range', () => {
+    const { world, wizard, cast } = arena();
+    const me = wizard(500, 800, 'red');
+    const pillar = world.spawnObstacle({ pos: { x: 1000, y: 800 }, radius: 46 });
+    const far = world.spawnObstacle({ pos: { x: 1200, y: 800 }, radius: 40 });
+    expect(cast(me, 'tether', { kind: 'obstacle', id: far.id })).toBe('invalid-target');
+    expect(cast(me, 'tether', { kind: 'obstacle', id: pillar.id })).toBeNull();
+  });
+
+  it('Spells that only take players reject an obstacle target', () => {
+    const { world, wizard, cast } = arena();
+    const me = wizard(500, 800, 'red');
+    const boulder = world.spawnObstacle({ pos: { x: 700, y: 800 }, radius: 40, hp: 200 });
+    expect(cast(me, 'swap', { kind: 'obstacle', id: boulder.id })).toBe('invalid-target');
+  });
+
   it('Tether needs a player in range and respects friendly fire', () => {
     const { world, wizard, cast } = arena(FRIENDLY_FIRE.off);
     const me = wizard(400, 800, 'red');

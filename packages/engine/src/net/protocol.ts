@@ -40,6 +40,8 @@ export const castTargetSchema = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('point'), x: coord, y: coord }),
   z.object({ kind: z.literal('unit'), id: z.number().int().nonnegative() }),
+  /** For unit-targeted abilities that also take obstacles (see `targetsObstacles`). */
+  z.object({ kind: z.literal('obstacle'), id: z.number().int().nonnegative() }),
   z.object({ kind: z.literal('self') }),
 ]);
 export type CastTarget = z.output<typeof castTargetSchema>;

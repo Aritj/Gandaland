@@ -21,14 +21,18 @@ export interface TetherStats extends BaseAbilityStats {
 /**
  * Click a player: an elastic rope ties you together, and the further apart you are, the harder
  * you're both pulled in. Great for yanking someone off the edge, or for getting yanked yourself.
+ * Click a boulder or pillar instead and it's a grappling hook: only you are pulled in (and the
+ * rope snaps if the boulder breaks).
  */
 export const tether = defineAbility<TetherStats>({
   id: 'tether',
   name: 'Tether',
-  description: 'Click a player: an elastic rope ties you together and pulls the two of you in.',
+  description:
+    'Click a player: an elastic rope ties you together and pulls the two of you in. Click a boulder or pillar to pull yourself to it.',
   icon: '🪢',
   color: 0xd97706,
   targeting: 'unit',
+  targetsObstacles: true,
   cost: 12,
   upgradeCosts: [6, 8, 10, 12],
   levels: [
@@ -39,13 +43,15 @@ export const tether = defineAbility<TetherStats>({
     { cooldown: 10, range: 750, duration: 3.2, length: 90, strength: 7 },
   ],
   canCast({ world, caster }, target) {
+    if (target.kind === 'obstacle') return true;
     // Pulling someone counts as knockback for friendly-fire purposes.
     return target.kind === 'unit' && world.canAffect(caster, target.unit, 'knockback');
   },
   onCast({ world, caster, abilityId, cause }, target, s) {
-    if (target.kind !== 'unit') return;
-    const other = target.unit;
-    world.creditHit(other, caster, cause); // if the rope drags them into the lava, your kill
+    if (target.kind !== 'unit' && target.kind !== 'obstacle') return;
+    const other = target.kind === 'unit' ? target.unit : target.obstacle;
+    // If the rope drags them into the lava, it's your kill.
+    if (target.kind === 'unit') world.creditHit(target.unit, caster, cause);
     world.spawnLink({
       owner: caster,
       abilityId,
@@ -56,15 +62,17 @@ export const tether = defineAbility<TetherStats>({
       hooks: {
         onTick(w, link, dt) {
           const a = w.getUnit(link.a);
-          const b = w.getUnit(link.b);
+          const b = w.get(link.b);
           if (!a || !b) return;
-          const stretch = distance(a.pos, b.pos) - s.length;
+          // An obstacle doesn't budge: measure the rope from its surface and pull only you.
+          const anchored = b.kind === 'obstacle';
+          const stretch = distance(a.pos, b.pos) - s.length - (anchored ? b.radius : 0);
           if (stretch <= 0) return;
           const dir = normalize(sub(b.pos, a.pos));
           const pull = s.strength * stretch * dt;
-          // The caster is pulled toward the target and the target toward the caster.
+          // The caster is pulled toward the target and a player target toward the caster.
           w.applyKnockback(a, scale(dir, pull), { source: a, cause });
-          w.applyKnockback(b, scale(dir, -pull), { source: a, cause });
+          if (b.kind === 'unit') w.applyKnockback(b, scale(dir, -pull), { source: a, cause });
         },
       },
     });

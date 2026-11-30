@@ -9,6 +9,7 @@ import {
   distance,
   entityFromSnapshot,
   interpolateEntities,
+  isObstacle,
   isUnit,
   lerp,
   normalize,
@@ -24,6 +25,7 @@ import {
   type Entity,
   type EntityId,
   type GameEventSnapshot,
+  type Obstacle,
   type ObstacleSnapshot,
   type PlayerId,
   type PlayerInfo,
@@ -438,7 +440,7 @@ export class OnlineGame {
     return left > 0 ? left : now < answerDue ? (answerDue - now) / 1000 : 0;
   }
 
-  /** Send a cast at the cursor. Returns false if there was nothing to cast at (no unit). */
+  /** Send a cast at the cursor. Returns false if there was nothing to cast at (no target). */
   private castAt(slot: number): boolean {
     const def = this.abilityIn(slot);
     if (!def) return false;
@@ -446,9 +448,9 @@ export class OnlineGame {
     let target: CastTarget;
     if (def.targeting === 'self') target = { kind: 'self' };
     else if (def.targeting === 'unit') {
-      const unit = this.unitUnderCursor();
-      if (!unit) return false;
-      target = { kind: 'unit', id: unit.id };
+      const picked = this.targetUnderCursor(def.targetsObstacles ?? false);
+      if (!picked) return false;
+      target = { kind: isUnit(picked) ? 'unit' : 'obstacle', id: picked.id };
     } else target = { kind: 'point', x: p.x, y: p.y };
     this.commands.push({ type: 'cast', slot, target });
     this.castSentAt.set(slot, performance.now());
@@ -462,18 +464,32 @@ export class OnlineGame {
   }
 
   /** The (other) living unit closest to the cursor, if the cursor is on or right next to it. */
-  private unitUnderCursor(): Unit | null {
+  /**
+   * The unit under the cursor (not yourself), or with `obstacles` an obstacle when there's no
+   * unit there: players come first, since they're what you usually mean to click.
+   */
+  private targetUnderCursor(obstacles: boolean): Unit | Obstacle | null {
     const p = this.mouseWorld();
     const you = this.latest?.you ?? null;
-    let best: Unit | null = null;
-    let bestGap = 0;
+    // A bit of slack around the body, a few screen pixels wide at any zoom.
+    const slack = 12 / this.camera.zoom;
+    let unit: Unit | null = null;
+    let obstacle: Obstacle | null = null;
+    let unitGap = 0;
+    let obstacleGap = 0;
     for (const e of this.entityCache.values()) {
-      if (!isUnit(e) || !e.alive || e.id === you) continue;
-      // A bit of slack around the body, a few screen pixels wide at any zoom.
-      const gap = distance(e.pos, p) - e.radius - 12 / this.camera.zoom;
-      if (gap <= 0 && (best === null || gap < bestGap)) [best, bestGap] = [e, gap];
+      if (isUnit(e)) {
+        if (!e.alive || e.id === you) continue;
+        const gap = distance(e.pos, p) - e.radius - slack;
+        if (gap <= 0 && (unit === null || gap < unitGap)) [unit, unitGap] = [e, gap];
+      } else if (obstacles && isObstacle(e)) {
+        const gap = distance(e.pos, p) - e.radius - slack / 2;
+        if (gap <= 0 && (obstacle === null || gap < obstacleGap)) {
+          [obstacle, obstacleGap] = [e, gap];
+        }
+      }
     }
-    return best;
+    return unit ?? obstacle;
   }
 
   // ---- network ------------------------------------------------------------------------------
@@ -731,12 +747,12 @@ export class OnlineGame {
     const aimed = this.aiming !== null ? this.abilityIn(this.aiming) : undefined;
     const slot = this.aiming !== null ? this.latest?.abilities[this.aiming] : null;
     if (aimed && slot && me?.alive && aimed.targeting === 'unit') {
-      // Click-a-player spells: range circle, and a ring on whoever you'd hit.
+      // Click-a-player spells: range circle, and a ring on whoever (or whatever) you'd hit.
       const range = statsAt(aimed, slot.level).range;
       if (range !== undefined) {
         g.circle(me.pos.x, me.pos.y, range).stroke({ width: 2, color: aimed.color, alpha: 0.35 });
       }
-      const target = this.unitUnderCursor();
+      const target = this.targetUnderCursor(aimed.targetsObstacles ?? false);
       if (target) {
         const inRange =
           range === undefined || distance(target.pos, me.pos) <= range + target.radius;

@@ -241,6 +241,11 @@ export class World {
     return this.entities.get(id);
   }
 
+  getObstacle(id: EntityId): Obstacle | undefined {
+    const e = this.entities.get(id);
+    return e && isObstacle(e) ? e : undefined;
+  }
+
   getUnit(id: EntityId): Unit | undefined {
     const e = this.entities.get(id);
     return e && isUnit(e) ? e : undefined;

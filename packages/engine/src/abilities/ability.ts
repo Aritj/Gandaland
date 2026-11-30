@@ -1,4 +1,4 @@
-import type { Unit } from '../core/entity.js';
+import type { Obstacle, Unit } from '../core/entity.js';
 import { Registry } from '../core/registry.js';
 import type { World } from '../core/world.js';
 import type { Vec2 } from '../math/vec2.js';
@@ -18,6 +18,8 @@ export type ResolvedTarget =
   | { kind: 'direction'; dir: Vec2 }
   | { kind: 'point'; point: Vec2 }
   | { kind: 'unit'; unit: Unit }
+  /** Only for unit-targeted abilities with `targetsObstacles`. */
+  | { kind: 'obstacle'; obstacle: Obstacle }
   | { kind: 'self' };
 
 export interface AbilityContext {
@@ -39,6 +41,8 @@ export interface AbilityDefinition<S extends BaseAbilityStats = BaseAbilityStats
   /** 0xRRGGBB accent used by the ability bar and effects. */
   readonly color: number;
   readonly targeting: Targeting;
+  /** Unit-targeted abilities only: may also be cast on an obstacle (a boulder, a pillar). */
+  readonly targetsObstacles?: boolean;
   /** Shop price to buy level 1. */
   readonly cost: number;
   /** Price to upgrade to level 2, 3, ... (length = levels.length - 1). */

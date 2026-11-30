@@ -105,6 +105,9 @@ export class AbilitySystem {
     else if (target.kind === 'point' && !isNearZero(sub(target.point, unit.pos))) {
       unit.facing = angleOf(sub(target.point, unit.pos));
     } else if (target.kind === 'unit') unit.facing = angleOf(sub(target.unit.pos, unit.pos));
+    else if (target.kind === 'obstacle') {
+      unit.facing = angleOf(sub(target.obstacle.pos, unit.pos));
+    }
 
     slot.readyAt = this.world.time + stats.cooldown;
     this.world.breakStatusesOnCast(unit); // e.g. invisibility, before the spell reveals anything
@@ -141,6 +144,12 @@ export class AbilitySystem {
         return { kind: 'point', point };
       }
       case 'unit': {
+        if (raw.kind === 'obstacle' && def.targetsObstacles) {
+          const target = this.world.getObstacle(raw.id);
+          if (!target) return null;
+          if (distance(target.pos, unit.pos) > (range ?? Infinity) + target.radius) return null;
+          return { kind: 'obstacle', obstacle: target };
+        }
         if (raw.kind !== 'unit') return null;
         const target = this.world.getUnit(raw.id);
         if (!target?.alive || target.id === unit.id) return null;
