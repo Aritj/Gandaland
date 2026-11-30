@@ -80,6 +80,15 @@ export class AbilityBar {
     });
   }
 
+  /** A quick shake on a slot that was pressed while it can't be used (on cooldown). */
+  deny(slot: number): void {
+    const el = this.slots[slot];
+    if (!el) return;
+    el.classList.remove('denied');
+    void el.offsetWidth; // restart the animation on repeated presses
+    el.classList.add('denied');
+  }
+
   /** Relabel the slots after the player rebinds their keys. */
   setKeys(keys: readonly string[]): void {
     this.slots.forEach((slot, i) => {

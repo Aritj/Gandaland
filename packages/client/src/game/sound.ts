@@ -8,7 +8,7 @@ const EXTENSIONS = ['wav', 'mp3', 'ogg'];
 const ANNOUNCER_GAP = 0.15;
 
 export type EffectSound =
-  'cast' | 'boom' | 'big-boom' | 'zap' | 'whoosh' | 'crumble' | 'death' | 'hurt';
+  'cast' | 'boom' | 'big-boom' | 'zap' | 'whoosh' | 'crumble' | 'death' | 'hurt' | 'denied';
 
 /**
  * Game audio. Announcer callouts come from the local sound pack (missing files are silently
@@ -95,6 +95,11 @@ export class SoundBoard {
         break;
       case 'hurt':
         this.sweep(ctx, out, t, 'triangle', 260, 120, 0.12, volume * 0.35);
+        break;
+      case 'denied':
+        // Two short, flat buzzes: "not ready".
+        this.sweep(ctx, out, t, 'square', 190, 170, 0.07, volume * 0.14);
+        this.sweep(ctx, out, t + 0.1, 'square', 190, 170, 0.07, volume * 0.14);
         break;
     }
   }

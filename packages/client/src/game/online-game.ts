@@ -100,6 +100,8 @@ export class OnlineGame {
   private mouseScreen: Vec2 = { x: 0, y: 0 };
   /** Ability slot being aimed (waiting for left-click), if any. */
   private aiming: number | null = null;
+  /** When each slot's last cast was sent (ms, performance.now). */
+  private readonly castSentAt = new Map<number, number>();
 
   private readonly worldLayer = new Container();
   private readonly camera = new Camera(this.worldLayer);
@@ -407,6 +409,12 @@ export class OnlineGame {
   private activateSlot(slot: number): void {
     const def = this.abilityIn(slot);
     if (!def) return;
+    if (this.cooldownLeft(slot) > 0) {
+      // Not ready: say so, and don't start aiming a spell that can't be cast.
+      this.sounds.effect('denied');
+      this.abilityBar.deny(slot);
+      return;
+    }
     if (def.targeting === 'self' || quickCast()) {
       // Quick cast on a click-a-player spell with nobody under the cursor: aim instead.
       const cast = this.castAt(slot);
@@ -414,6 +422,20 @@ export class OnlineGame {
     } else {
       this.aiming = this.aiming === slot ? null : slot;
     }
+  }
+
+  /**
+   * Seconds until a slot's spell is ready, by the latest snapshot (as the ability bar shows).
+   * A spell cast a moment ago counts as not ready until the server's answer can be here (one
+   * round trip), so a quick second press doesn't start aiming a spell that is about to cool.
+   */
+  private cooldownLeft(slot: number): number {
+    const now = performance.now();
+    const s = this.latest?.abilities[slot];
+    const left = s ? s.cd - (now - this.latestAt) / 1000 : 0;
+    const sentAt = this.castSentAt.get(slot);
+    const answerDue = sentAt !== undefined ? sentAt + Math.min(500, this.rtt + 100) : 0;
+    return left > 0 ? left : now < answerDue ? (answerDue - now) / 1000 : 0;
   }
 
   /** Send a cast at the cursor. Returns false if there was nothing to cast at (no unit). */
@@ -429,6 +451,7 @@ export class OnlineGame {
       target = { kind: 'unit', id: unit.id };
     } else target = { kind: 'point', x: p.x, y: p.y };
     this.commands.push({ type: 'cast', slot, target });
+    this.castSentAt.set(slot, performance.now());
     // Immediate local feedback; the actual effect is server-confirmed.
     const me = this.predictor.state;
     if (me?.alive) {

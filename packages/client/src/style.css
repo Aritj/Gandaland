@@ -900,6 +900,33 @@ input[type='checkbox'] {
   filter: grayscale(0.8) brightness(0.7);
 }
 
+/* Pressed while on cooldown. */
+.ability.denied {
+  animation: ability-denied 0.3s ease-out;
+}
+
+@keyframes ability-denied {
+  0%,
+  100% {
+    transform: translateX(0);
+    box-shadow: none;
+  }
+  20% {
+    transform: translateX(-4px);
+    box-shadow: 0 0 0 2px #ef4444;
+  }
+  40% {
+    transform: translateX(4px);
+    box-shadow: 0 0 0 2px #ef4444;
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
 .ability .cd {
   position: absolute;
   inset: 0;
