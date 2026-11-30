@@ -202,16 +202,30 @@ describe('shop spells', () => {
     expect(me.pos).toEqual({ x: 400, y: 800 });
   });
 
-  it('Tether ties caster and target together and pulls them in, then lets go', () => {
+  it('Tether ties you to the player you click and pulls you together, then lets go', () => {
     const { world, wizard, cast, at, run } = arena();
     const me = wizard(500, 800, 'red');
     const enemy = wizard(900, 800, 'blue');
-    cast(me, 'tether', at(1000, 800));
+    expect(cast(me, 'tether', at(1000, 800))).toBe('invalid-target'); // needs a player
+    expect(cast(me, 'tether', { kind: 'unit', id: enemy.id })).toBeNull();
+    expect([...world.links()]).toHaveLength(1); // attached at once, no hook to land
+    expect(enemy.recentAttackers.get(me.id)?.cause).toBe('ability:tether');
     run(1);
     expect([...world.links()]).toHaveLength(1);
     expect(distance(me.pos, enemy.pos)).toBeLessThan(330);
     expect(me.pos.x).toBeGreaterThan(510); // the caster is pulled too
     run(2.5);
+    expect([...world.links()]).toHaveLength(0);
+  });
+
+  it('Tether needs a player in range and respects friendly fire', () => {
+    const { world, wizard, cast } = arena(FRIENDLY_FIRE.off);
+    const me = wizard(400, 800, 'red');
+    const far = wizard(1300, 800, 'blue'); // 900 away, range 550
+    const ally = wizard(500, 800, 'red');
+    expect(cast(me, 'tether', { kind: 'unit', id: far.id })).toBe('invalid-target');
+    expect(cast(me, 'tether', { kind: 'unit', id: me.id })).toBe('invalid-target');
+    expect(cast(me, 'tether', { kind: 'unit', id: ally.id })).toBe('denied');
     expect([...world.links()]).toHaveLength(0);
   });
 

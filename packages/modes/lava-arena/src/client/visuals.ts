@@ -92,33 +92,6 @@ const boomerangRenderer = projectileView((g, p, ctx) => {
   g.circle(0, 0, r * 0.35).fill(0x365314);
 });
 
-const tetherHookRenderer = projectileView((g, p) => {
-  const back = backOf(p.vel);
-  const fwd = { x: -back.x, y: -back.y };
-  const side = { x: -fwd.y, y: fwd.x };
-  const r = p.radius;
-  g.moveTo(back.x * r * 3, back.y * r * 3)
-    .lineTo(0, 0)
-    .stroke({ width: 3, color: 0x92400e });
-  g.poly([
-    fwd.x * r * 1.3,
-    fwd.y * r * 1.3,
-    side.x * r * 0.9,
-    side.y * r * 0.9,
-    -side.x * r * 0.9,
-    -side.y * r * 0.9,
-  ]).fill(0xfbbf24);
-});
-
-const swapBoltRenderer = projectileView((g, p, ctx) => {
-  const r = p.radius;
-  const spin = ctx.time * 10;
-  g.circle(0, 0, r * 1.8).fill({ color: 0x2dd4bf, alpha: 0.2 });
-  g.arc(0, 0, r, spin, spin + Math.PI).stroke({ width: 3, color: 0x5eead4 });
-  g.arc(0, 0, r, spin + Math.PI, spin + Math.PI * 2).stroke({ width: 3, color: 0xccfbf1 });
-  g.circle(0, 0, r * 0.35).fill(0xf0fdfa);
-});
-
 /** Ground marker that fills up until the meteor lands. */
 const meteorMarkerRenderer: RenderComponent = {
   create(): EntityView {
@@ -252,8 +225,6 @@ export function registerLavaRenderers(registry: RenderRegistry): void {
     .register('fireball', fireballRenderer)
     .register('homing-orb', homingOrbRenderer)
     .register('boomerang', boomerangRenderer)
-    .register('tether-hook', tetherHookRenderer)
-    .register('swap-bolt', swapBoltRenderer)
     .register('meteor-marker', meteorMarkerRenderer)
     .register('gravity-well', gravityWellRenderer)
     .register('tether-rope', tetherRopeRenderer);
