@@ -131,7 +131,10 @@ client's `OnlineGame`.
   wizard's position never reaches enemy clients.
 - **Kill credit**: the last enemy hit within the credit window gets the kill. So does the
   attacker who knocked the victim off safe ground, if the victim never made it back, however
-  long the swim.
+  long the swim. Each remembered hit keeps its cause, so a death event says both what
+  finished the victim (`cause`, e.g. `hazard:lava`) and what the killer last hit them with
+  (`killerCause`, e.g. `ability:fireball`): that's how the kill announcer can say "Alice killed
+  Bob by knockback into lava with 🔥 Fireball!".
 - **Match flow**: `PhaseMachine` runs timed and open-ended phases with enter/tick/exit hooks.
   `unit.frozen` stops walking and casting (countdowns, round ends) and is part of the predicted
   state.

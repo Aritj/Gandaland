@@ -11,6 +11,7 @@ export const RESERVED_KEYS: ReadonlySet<string> = new Set([
   'escape',
   'tab',
   's',
+  'h',
   'f3',
   'enter',
   ' ',

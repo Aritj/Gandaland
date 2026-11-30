@@ -22,7 +22,7 @@ export const swap = defineAbility<SwapStats>({
     { cooldown: 9, range: 670, speed: 940 },
     { cooldown: 8, range: 720, speed: 970 },
   ],
-  onCast({ world, caster, abilityId }, target, s) {
+  onCast({ world, caster, abilityId, cause }, target, s) {
     if (target.kind !== 'direction') return;
     world.spawnProjectile({
       owner: caster,
@@ -39,7 +39,7 @@ export const swap = defineAbility<SwapStats>({
           const from = { ...owner.pos };
           w.teleport(owner, unit.pos);
           w.teleport(unit, from);
-          w.creditHit(unit, owner);
+          w.creditHit(unit, owner, cause);
           w.emitEffect({ kind: 'swap', pos: from, to: { ...owner.pos } });
           return 'destroy';
         },

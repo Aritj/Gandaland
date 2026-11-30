@@ -55,7 +55,7 @@ export const tether = defineAbility<TetherStats>({
         onHitUnit(w, self, unit) {
           const owner = w.projectileOwner(self);
           if (!owner?.alive) return 'destroy';
-          w.creditHit(unit, owner);
+          w.creditHit(unit, owner, cause);
           w.spawnLink({
             owner,
             abilityId,

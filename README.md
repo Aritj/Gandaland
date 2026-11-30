@@ -36,6 +36,9 @@ the spell keys under **Controls** (in the lobby, or in the help panel during a m
 If your connection drops or you reload the page, you're put back into your lobby and match
 automatically (the server holds your place for 30 seconds).
 
+Every kill is announced ("Alice killed Bob using 🔥 Fireball", "Alice killed Bob by knockback
+into lava!", "Double kill!") and listed in the kill feed.
+
 Lava Arena scoring per round: 1 point per team you outlast, +1 for the last team standing, and
 +1 per kill. Knocking someone into the lava counts as your kill.
 

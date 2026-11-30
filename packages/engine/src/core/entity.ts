@@ -22,6 +22,14 @@ export interface EntityBase {
   collidesWith: number;
 }
 
+/** An enemy's latest hit on a unit (for kill credit and the kill announcer). */
+export interface AttackRecord {
+  /** Sim time of the hit. */
+  at: number;
+  /** What it was, e.g. "ability:fireball". */
+  cause: string;
+}
+
 /** An ability a unit owns, in a hotkey slot. */
 export interface AbilitySlot {
   abilityId: string;
@@ -101,7 +109,7 @@ export interface Unit extends EntityBase {
   /** Abilities by hotkey slot (0 = Q, 1 = W, ...). Empty slots are null. */
   abilities: (AbilitySlot | null)[];
   /** attacker entity id → sim time of their last damage/knockback. Used for kill credit. */
-  recentAttackers: Map<EntityId, number>;
+  recentAttackers: Map<EntityId, AttackRecord>;
   /** Last sim time the unit stood on harmless terrain (hazard kill credit). */
   lastSafeAt: number;
   statuses: StatusEffect[];

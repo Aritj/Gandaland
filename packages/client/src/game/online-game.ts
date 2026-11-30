@@ -50,9 +50,13 @@ import {
 } from '@gandaland/client-kit';
 import type { ServerConnection } from '../net/connection.js';
 import { abilityKeys, keyLabel, onControlsChanged, quickCast, setQuickCast } from './controls.js';
+import { KillAnnouncer } from './kill-announcer.js';
 
 const NO_PREVIOUS = new Map<EntityId, Vec2>();
-const KILL_FEED_SECONDS = 6;
+/** Screen pixels kept free at the top for the mode's top bar. */
+const TOP_INSET = 52;
+/** The help panel folds itself away after this long. */
+const HELP_OPEN_SECONDS = 12;
 
 export interface OnlineGameOptions {
   isHost(): boolean;
@@ -104,9 +108,14 @@ export class OnlineGame {
   private moveMarker: { pos: Vec2; age: number } | null = null;
 
   private readonly hud: HTMLDivElement;
-  private readonly killFeed: HTMLDivElement;
+  private readonly announcer: KillAnnouncer;
+  private readonly bottomPanel: HTMLDivElement;
+  private readonly hpBar: HTMLDivElement;
   private readonly hpFill: HTMLDivElement;
+  private readonly hpLag: HTMLDivElement;
   private readonly hpLabel: HTMLDivElement;
+  private readonly vignette: HTMLDivElement;
+  private readonly toggleHelp: () => void;
   private readonly endButton: HTMLButtonElement;
   private readonly abilityBar: AbilityBar;
   private readonly debug: DebugOverlay;
@@ -190,17 +199,43 @@ export class OnlineGame {
     this.hud = document.createElement('div');
     this.hud.className = 'game-hud';
     this.hud.innerHTML = `
-      <div class="hud-help"><b class="title"></b> <span class="sub"></span><div class="lines"></div>
-        <label class="quick-cast"><input type="checkbox"> quick cast</label>
-        <button class="link controls">Controls…</button></div>
+      <div class="hud-vignette"></div>
+      <div class="hud-announce"></div>
+      <div class="hud-right">
+        <div class="hud-help">
+          <div class="help-head"><b class="title"></b>
+            <button class="help-toggle" title="Show or hide help (H)">?</button></div>
+          <div class="help-body"><div class="sub"></div><div class="lines"></div>
+            <label class="quick-cast"><input type="checkbox"> quick cast</label>
+            <button class="link controls">Controls…</button></div>
+        </div>
+      </div>
       <div class="hud-menu"><button class="end">End match</button><button class="leave">Leave</button></div>
-      <div class="hud-killfeed"></div>
-      <div class="hud-bottom"><div class="hud-abilities"></div>
-        <div class="hud-hp"><div></div></div><div class="hud-hp-label"></div></div>`;
+      <div class="hud-bottom">
+        <div class="hud-hp"><div class="lag"></div><div class="fill"></div><span class="hud-hp-label"></span></div>
+        <div class="hud-abilities"></div>
+      </div>`;
     host.appendChild(this.hud);
     this.q('.title').textContent = `${mode.name}: ${map.name}`;
-    this.q('.sub').textContent = `by ${map.author}`;
+    this.q('.sub').textContent = `Map by ${map.author}`;
     this.renderHints();
+    // Help starts open, folds itself away after a while; H or "?" toggles it.
+    const help = this.q('.hud-help');
+    const toggleHelp = (open?: boolean): void => {
+      help.classList.toggle('collapsed', open === undefined ? undefined : !open);
+    };
+    this.q<HTMLButtonElement>('.help-toggle').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement).blur();
+      toggleHelp();
+    });
+    const fold = setTimeout(() => toggleHelp(false), HELP_OPEN_SECONDS * 1000);
+    this.cleanups.push(() => clearTimeout(fold));
+    this.toggleHelp = () => toggleHelp();
+    this.vignette = this.q('.hud-vignette');
+    this.bottomPanel = this.q('.hud-bottom');
+    this.hpBar = this.q('.hud-hp');
+    this.hpLag = this.q('.hud-hp .lag');
+    this.announcer = new KillAnnouncer(this.q('.hud-announce'), this.q('.hud-right'));
     const qc = this.q<HTMLInputElement>('.quick-cast input');
     qc.checked = quickCast();
     qc.addEventListener('change', () => {
@@ -211,9 +246,8 @@ export class OnlineGame {
       (e.currentTarget as HTMLElement).blur();
       opts.openControls();
     });
-    this.hpFill = this.q('.hud-hp > div');
+    this.hpFill = this.q('.hud-hp .fill');
     this.hpLabel = this.q('.hud-hp-label');
-    this.killFeed = this.q('.hud-killfeed');
     this.endButton = this.q<HTMLButtonElement>('.end');
     this.endButton.addEventListener('click', () => {
       if (window.confirm('End the match for everyone and return to the lobby?')) opts.onEndMatch();
@@ -281,7 +315,9 @@ export class OnlineGame {
     this.app.ticker.remove(this.onTick);
     for (const fn of this.cleanups) fn();
     this.modeHud?.destroy();
+    this.announcer.destroy();
     this.abilityBar.destroy();
+    this.app.canvas.style.cursor = '';
     this.app.stage.removeChild(this.worldLayer);
     this.worldLayer.destroy({ children: true });
     this.debug.destroy();
@@ -320,6 +356,7 @@ export class OnlineGame {
       return;
     }
     if (key === 'escape') this.aiming = null;
+    else if (key === 'h') this.toggleHelp();
     else if (key === 's') {
       this.commands.push({ type: 'stop' });
       this.moveMarker = null;
@@ -409,22 +446,41 @@ export class OnlineGame {
       this.hazardDamage.delete(dead.id);
       if (dead.id === s.you) this.camera.shake(14);
     }
-    const name = (id: EntityId | null): string => {
+    this.announceKill(ev, s);
+  }
+
+  /** "Alice killed Bob using 🔥 Fireball", "… by knockback into lava!", and the kill feed. */
+  private announceKill(
+    ev: Extract<GameEventSnapshot, { type: 'death' }>,
+    s: SnapshotMessage,
+  ): void {
+    const who = (id: EntityId | null): { name: string; color: string } | null => {
       const e = s.entities.find((x) => x.id === id);
-      if (!e || e.kind !== 'unit') return 'the environment';
-      return e.player ? (this.players.get(e.player)?.name ?? 'Someone') : 'Dummy';
+      if (!e || e.kind !== 'unit') return null;
+      const player = e.player ? this.players.get(e.player) : undefined;
+      const team = e.team ? this.teams.get(e.team) : undefined;
+      const color = player?.color ?? team?.color ?? 0xd6d3d1;
+      return { name: player?.name ?? 'Dummy', color: `#${color.toString(16).padStart(6, '0')}` };
     };
-    const victim = name(ev.unitId);
-    const lava = ev.cause.startsWith('hazard:');
-    const text =
-      ev.killerId !== null
-        ? `${name(ev.killerId)} ${lava ? 'sent' : 'took out'} ${victim}${lava ? ' into the lava' : ''}`
-        : `${victim} ${lava ? 'melted' : 'died'}`;
-    const line = document.createElement('div');
-    line.textContent = text; // textContent: player names are never parsed as HTML
-    this.killFeed.prepend(line);
-    while (this.killFeed.childElementCount > 5) this.killFeed.lastElementChild?.remove();
-    setTimeout(() => line.remove(), KILL_FEED_SECONDS * 1000);
+    const victim = who(ev.unitId);
+    if (!victim) return;
+    const killer = ev.killerId !== null ? who(ev.killerId) : null;
+    // The spell: what finished them, or (for a hazard death) what the killer last hit them with.
+    const spellCause = ev.cause.startsWith('ability:') ? ev.cause : ev.killerCause;
+    const spellDef = spellCause?.startsWith('ability:')
+      ? this.mode.abilities?.get(spellCause.slice('ability:'.length))
+      : undefined;
+    const hazardId = ev.cause.startsWith('hazard:') ? ev.cause.slice('hazard:'.length) : null;
+    const hazard = hazardId
+      ? (this.predictor.world.terrain.types.get(hazardId)?.name ?? hazardId).toLowerCase()
+      : null;
+    this.announcer.announce({
+      victim,
+      killer,
+      spell: spellDef ? { name: spellDef.name, icon: spellDef.icon } : null,
+      hazard,
+      involvesMe: ev.unitId === s.you || (ev.killerId !== null && ev.killerId === s.you),
+    });
   }
 
   /** Damage numbers: red when you're hit, yellow for your hits; lava shown in 5-point chunks. */
@@ -473,7 +529,13 @@ export class OnlineGame {
 
     const { width, height } = this.app.screen;
     const { size } = this.predictor.world.map;
-    this.camera.fit(size.width, size.height, width, height);
+    // Keep the map clear of the top bar and the bottom HUD panel.
+    this.camera.fit(size.width, size.height, width, height, 0.97, {
+      top: TOP_INSET,
+      bottom: this.bottomPanel.offsetHeight + 10,
+      left: 8,
+      right: 8,
+    });
     this.camera.apply(width, height, dt);
 
     const me = this.localUnit();
@@ -482,6 +544,8 @@ export class OnlineGame {
       dt,
       viewerTeamId: me?.teamId ?? null,
       teams: this.teams,
+      localUnitId: this.latest?.you ?? null,
+      unitLabel: (u) => (u.playerId ? (this.players.get(u.playerId)?.name ?? null) : null),
     };
     this.terrainView.update(this.elapsed);
     this.entities.sync(visible, NO_PREVIOUS, 1, ctx);
@@ -576,9 +640,22 @@ export class OnlineGame {
   }
 
   private updateHud(unit: Unit | null): void {
-    const frac = unit ? Math.max(0, unit.hp / unit.maxHp) : 0;
-    this.hpFill.style.width = `${frac * 100}%`;
-    this.hpLabel.textContent = unit ? `${Math.ceil(unit.hp)} / ${unit.maxHp}` : '';
+    const alive = unit?.alive ?? false;
+    const frac = unit && alive ? Math.max(0, unit.hp / unit.maxHp) : 0;
+    const width = `${frac * 100}%`;
+    if (this.hpFill.style.width !== width) {
+      this.hpFill.style.width = width;
+      this.hpLag.style.width = width; // trails behind (CSS transition) to show what was lost
+    }
+    this.hpBar.dataset.level = frac > 0.5 ? 'high' : frac > 0.25 ? 'mid' : 'low';
+    this.hpLabel.textContent = !unit
+      ? ''
+      : alive
+        ? `${Math.ceil(unit.hp)} / ${unit.maxHp}`
+        : 'Down';
+    // Red screen edges when low on health.
+    this.vignette.style.opacity = alive && frac < 0.35 ? String(1 - frac / 0.35) : '0';
+    this.app.canvas.style.cursor = this.aiming !== null ? 'crosshair' : '';
     this.endButton.hidden = !this.opts.isHost();
     this.abilityBar.update(
       this.latest?.abilities ?? [],
@@ -611,6 +688,7 @@ export class OnlineGame {
       { keys: [keys.join(' ')], text: 'aim spell, then left-click' },
       { keys: ['Esc'], text: 'cancel aim' },
       { keys: ['S'], text: 'stop' },
+      { keys: ['H'], text: 'hide this help' },
       ...(this.mode.controlHints ?? []),
       { keys: ['F3'], text: 'network stats' },
     ];

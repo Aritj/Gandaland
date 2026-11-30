@@ -66,10 +66,14 @@ describe('World', () => {
     const victim = w.spawnUnit({ pos: { x: 780, y: 500 }, teamId: 'red', maxHp: 100 });
     const deaths: DeathEvent[] = [];
     w.events.on('death', (e) => deaths.push(e));
-    w.applyKnockback(victim, { x: 300, y: 0 }, { source: attacker });
+    w.applyKnockback(victim, { x: 300, y: 0 }, { source: attacker, cause: 'ability:fireball' });
     run(w, 12); // 10 dps lava: dies after ~10 s, well past the 6 s window
     expect(victim.alive).toBe(false);
-    expect(deaths[0]?.killerId).toBe(attacker.id);
+    expect(deaths[0]).toMatchObject({
+      killerId: attacker.id,
+      killerCause: 'ability:fireball', // what knocked them in, for the kill announcer
+      cause: 'hazard:lava',
+    });
   });
 
   it('drops that credit if the victim made it back to safe ground', () => {

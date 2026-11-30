@@ -1,5 +1,5 @@
 import type { Container } from 'pixi.js';
-import type { Entity, EntityId, TeamId, Teams, Vec2 } from '@gandaland/engine';
+import type { Entity, EntityId, TeamId, Teams, Unit, Vec2 } from '@gandaland/engine';
 
 export interface RenderContext {
   /** Seconds since the renderer started (for animation). */
@@ -9,6 +9,10 @@ export interface RenderContext {
   /** Team of the local player, for ally/enemy styling. */
   viewerTeamId: TeamId | null;
   teams: Teams;
+  /** The local player's own unit (gets a marker so you can always find yourself). */
+  localUnitId?: EntityId | null;
+  /** Name tag over a unit (player names), or null for none. */
+  unitLabel?(unit: Unit): string | null;
   /**
    * Another entity drawn this frame, at its drawn position (e.g. both ends of a link).
    * Provided by `EntityLayer`.

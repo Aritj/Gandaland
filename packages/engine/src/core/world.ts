@@ -88,7 +88,10 @@ export interface KnockbackEvent {
 export interface DeathEvent {
   unitId: EntityId;
   killerId: EntityId | null;
+  /** What the killer last hit them with, e.g. "ability:fireball" before a lava death. */
+  killerCause: string | null;
   assistIds: EntityId[];
+  /** What finished them, e.g. "hazard:lava" or "ability:fireball". */
   cause: string;
 }
 
@@ -457,13 +460,13 @@ export class World {
     const source = opts.source ?? null;
     if (!this.canAffect(source, target, 'damage')) return 0;
     const dealt = Math.min(amount, target.hp);
+    const cause = opts.cause ?? 'unknown';
     target.hp -= dealt;
-    this.creditHit(target, source);
+    this.creditHit(target, source, cause);
     const growth = this.config.knockbackGrowth;
     if (growth.enabled && source) {
       target.knockbackMul = Math.min(growth.max, target.knockbackMul + dealt * growth.perDamage);
     }
-    const cause = opts.cause ?? 'unknown';
     this.events.emit('damage', {
       targetId: target.id,
       sourceId: source?.id ?? null,
@@ -482,7 +485,7 @@ export class World {
     if (!this.canAffect(source, target, 'knockback')) return false;
     const effective = scale(impulse, target.knockbackMul / target.mass);
     target.knockbackVel = add(target.knockbackVel, effective);
-    this.creditHit(target, source);
+    this.creditHit(target, source, opts.cause ?? 'unknown');
     this.events.emit('knockback', { targetId: target.id, sourceId: source?.id ?? null, impulse });
     return true;
   }
@@ -495,8 +498,8 @@ export class World {
     unit.vel = { x: 0, y: 0 };
     unit.knockbackVel = { x: 0, y: 0 };
     this.clearStatuses(unit, 'death');
-    const { killerId, assistIds } = this.creditFor(unit);
-    this.events.emit('death', { unitId: unit.id, killerId, assistIds, cause });
+    const { killerId, killerCause, assistIds } = this.creditFor(unit);
+    this.events.emit('death', { unitId: unit.id, killerId, killerCause, assistIds, cause });
   }
 
   revive(unit: Unit, pos: Vec2, hp = unit.maxHp): void {
@@ -516,34 +519,42 @@ export class World {
    * Remember an enemy's hit for kill credit. `dealDamage` and `applyKnockback` do this; call it
    * directly for effects that are neither (e.g. swapping positions with someone).
    */
-  creditHit(target: Unit, source: EntityBase | null): void {
+  creditHit(target: Unit, source: EntityBase | null, cause = 'unknown'): void {
     if (source && source.id !== target.id && this.isEnemy(source, target)) {
-      target.recentAttackers.set(source.id, this.time);
+      target.recentAttackers.set(source.id, { at: this.time, cause });
     }
   }
 
   /**
    * Who gets the kill: the most recent enemy attacker whose hit was within the credit window,
    * or who knocked the victim off safe ground within the window and the victim never made it
-   * back (so a long, hopeless swim in lava still counts as their kill).
+   * back (so a long, hopeless swim in lava still counts as their kill). `killerCause` is what
+   * the killer last hit them with.
    */
-  private creditFor(unit: Unit): { killerId: EntityId | null; assistIds: EntityId[] } {
+  private creditFor(unit: Unit): {
+    killerId: EntityId | null;
+    killerCause: string | null;
+    assistIds: EntityId[];
+  } {
     const window = this.config.killCreditWindow;
     const stillSwimming = unit.lastSafeAt < this.time;
     let killerId: EntityId | null = null;
+    let killerCause: string | null = null;
     let latest = -Infinity;
-    for (const [id, t] of unit.recentAttackers) {
-      const recent = this.time - t <= window;
-      const sentIntoHazard = stillSwimming && unit.lastSafeAt >= t && unit.lastSafeAt - t <= window;
-      if ((recent || sentIntoHazard) && t > latest) {
-        latest = t;
+    for (const [id, { at, cause }] of unit.recentAttackers) {
+      const recent = this.time - at <= window;
+      const sentIntoHazard =
+        stillSwimming && unit.lastSafeAt >= at && unit.lastSafeAt - at <= window;
+      if ((recent || sentIntoHazard) && at > latest) {
+        latest = at;
         killerId = id;
+        killerCause = cause;
       }
     }
     const assistIds = [...unit.recentAttackers]
-      .filter(([id, t]) => id !== killerId && this.time - t <= this.config.assistWindow)
+      .filter(([id, hit]) => id !== killerId && this.time - hit.at <= this.config.assistWindow)
       .map(([id]) => id);
-    return { killerId, assistIds };
+    return { killerId, killerCause, assistIds };
   }
 
   // ---- simulation -------------------------------------------------------------------------
