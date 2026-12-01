@@ -27,6 +27,7 @@ export function createArenaWorld(
         minKnockbackSpeed: 4,
       },
       bounce: config.physics.bounce,
+      outOfBounds: config.physics.outOfBounds,
       knockbackGrowth: { ...config.physics.knockbackGrowth },
       killCreditWindow: config.killCreditWindowSeconds,
       ...(seed !== undefined ? { seed } : {}),

@@ -57,6 +57,7 @@ import {
 import type { ServerConnection } from '../net/connection.js';
 import { abilityKeys, keyLabel, onControlsChanged, quickCast, setQuickCast } from './controls.js';
 import { KillAnnouncer } from './kill-announcer.js';
+import { edgeIndicator } from './offscreen.js';
 import { SoundBoard, type EffectSound } from './sound.js';
 
 const NO_PREVIOUS = new Map<EntityId, Vec2>();
@@ -114,6 +115,8 @@ export class OnlineGame {
   /** Lava (hazard) damage per unit, shown in chunks instead of every tick. */
   private readonly hazardDamage = new Map<EntityId, number>();
   private readonly markers = new Graphics();
+  /** Screen-space arrows at the screen edge for units thrown out of view. */
+  private readonly edgeMarkers = new Graphics();
   private moveMarker: { pos: Vec2; age: number } | null = null;
 
   private readonly hud: HTMLDivElement;
@@ -230,7 +233,7 @@ export class OnlineGame {
       this.effects.root,
       this.floatingText.root,
     );
-    app.stage.addChild(this.worldLayer);
+    app.stage.addChild(this.worldLayer, this.edgeMarkers);
 
     // --- HUD
     this.hud = document.createElement('div');
@@ -693,6 +696,7 @@ export class OnlineGame {
     this.effects.update(dt, ctx);
     this.floatingText.update(dt);
     this.drawMarkers(dt, me);
+    this.drawEdgeIndicators(visible, width, height);
     this.updateHud(me);
     this.modeHud?.onFrame?.(dt);
   }
@@ -798,6 +802,50 @@ export class OnlineGame {
       color: 0x4ade80,
       alpha: 1 - t,
     });
+  }
+
+  /**
+   * For every unit out of view (thrown off the screen into the lava): a disc in its color at
+   * the nearest screen edge, with an arrow pointing to where it is. Yours has a yellow ring.
+   */
+  private drawEdgeIndicators(visible: readonly Entity[], width: number, height: number): void {
+    const g = this.edgeMarkers.clear();
+    const screen = { left: 0, top: 0, right: width, bottom: height };
+    // Keep the indicators clear of the top bar and the bottom HUD panel.
+    const area = { ...screen, top: TOP_INSET, bottom: height - this.bottomPanel.offsetHeight - 10 };
+    const you = this.latest?.you ?? null;
+    for (const e of visible) {
+      if (!isUnit(e) || !e.alive) continue;
+      const at = edgeIndicator(
+        this.camera.worldToScreen(e.pos),
+        screen,
+        area,
+        e.radius * this.camera.zoom,
+        34,
+      );
+      if (!at) continue;
+      const color = (e.teamId ? this.teams.get(e.teamId)?.color : undefined) ?? 0xd6d3d1;
+      const dir = { x: Math.cos(at.angle), y: Math.sin(at.angle) };
+      const side = { x: -dir.y, y: dir.x };
+      const { x, y } = at.pos;
+      // The arrow, then the disc on top of its base.
+      const tip = { x: x + dir.x * 34, y: y + dir.y * 34 };
+      const base = { x: x + dir.x * 22, y: y + dir.y * 22 };
+      g.poly([
+        tip.x,
+        tip.y,
+        base.x + side.x * 8,
+        base.y + side.y * 8,
+        base.x - side.x * 8,
+        base.y - side.y * 8,
+      ]).fill(color);
+      g.circle(x, y, 19).fill({ color: 0x0c0a09, alpha: 0.8 }).stroke({ width: 3, color });
+      g.circle(x, y, 8).fill(color);
+      if (e.id === you) {
+        const pulse = 0.6 + 0.4 * Math.sin(this.elapsed * 6);
+        g.circle(x, y, 25).stroke({ width: 3, color: 0xfde047, alpha: pulse });
+      }
+    }
   }
 
   private updateHud(unit: Unit | null): void {

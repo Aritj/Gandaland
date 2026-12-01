@@ -68,6 +68,10 @@ export class Camera {
     this.target.position.set(this.base.x + ox, this.base.y + oy);
   }
 
+  worldToScreen(p: Vec2): Vec2 {
+    return { x: p.x * this.zoom + this.base.x, y: p.y * this.zoom + this.base.y };
+  }
+
   screenToWorld(p: Vec2): Vec2 {
     return {
       x: (p.x - this.base.x) / this.zoom,

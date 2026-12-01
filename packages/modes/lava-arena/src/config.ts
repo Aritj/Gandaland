@@ -23,6 +23,8 @@ export interface LavaArenaConfig {
     knockbackControlLoss: number;
     bounce: number;
     knockbackGrowth: { enabled: boolean; perDamage: number; max: number };
+    /** How far past the map's edges a wizard can be thrown (into more lava). */
+    outOfBounds: number;
   };
   killCreditWindowSeconds: number;
   /** Breakable boulders (random maps place them; map files can too, with `hp`). */
@@ -76,6 +78,7 @@ export const LAVA_ARENA_CONFIG: LavaArenaConfig = {
     knockbackControlLoss: 250,
     bounce: 0.5,
     knockbackGrowth: { enabled: false, perDamage: 0.012, max: 3 },
+    outOfBounds: 4000,
   },
   killCreditWindowSeconds: 6,
   boulders: { hp: 200, spellDamageMultiplier: 4 },

@@ -117,7 +117,7 @@ export const mapSchema = z
     description: text.optional(),
     /** Mode ids this map is designed for, e.g. ["lava-arena"]. */
     modes: z.array(slug).min(1).max(16),
-    /** World bounds: (0,0) to (width,height). Units can never leave them. */
+    /** The map: (0,0) to (width,height). Units stay inside unless the mode lets them past the edge (`outOfBounds`). */
     size: z.object({ width: positive, height: positive }),
     terrain: z
       .record(slug, terrainTypeSchema)

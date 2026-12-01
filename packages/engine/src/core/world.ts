@@ -10,6 +10,7 @@ import {
   resolveUnitVsCircle,
   resolveUnitVsShape,
   sweptCircleHit,
+  type Rect,
 } from '../physics/collision.js';
 import { Teams, type FriendlyFireEffect } from '../teams/teams.js';
 import type { AbilityRegistry } from '../abilities/ability.js';
@@ -58,6 +59,12 @@ export interface WorldConfig {
   knockbackGrowth: { enabled: boolean; perDamage: number; max: number };
   /** Apply terrain damage. Off in client-side prediction worlds. */
   hazards: boolean;
+  /**
+   * How far past the map's edges units can go (and projectiles fly), in world units. 0: the map
+   * edge is a wall that units bounce off. Lava Arena sets it high so a big hit throws you off
+   * the screen and into the lava beyond, instead of off an invisible wall back toward the middle.
+   */
+  outOfBounds: number;
   seed?: number;
 }
 
@@ -69,6 +76,7 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   assistWindow: 8,
   knockbackGrowth: { enabled: false, perDamage: 0.01, max: 3 },
   hazards: true,
+  outOfBounds: 0,
 };
 
 export interface DamageEvent {
@@ -450,14 +458,25 @@ export class World {
     status.hooks.onRemove?.(this, unit, status, reason);
   }
 
-  /** Instantly move a unit (clamped to the world); cancels its move order. */
+  /** Instantly move a unit (clamped to the world's bounds); cancels its move order. */
   teleport(unit: Unit, point: Vec2): void {
-    const r = unit.radius;
-    unit.pos = {
-      x: Math.min(Math.max(point.x, r), this.map.size.width - r),
-      y: Math.min(Math.max(point.y, r), this.map.size.height - r),
-    };
+    unit.pos = this.clampPoint(point, unit.radius);
     unit.moveTarget = null;
+  }
+
+  /** Where units (and projectiles) can be: the map, plus `config.outOfBounds` all around. */
+  bounds(): Rect {
+    const m = this.config.outOfBounds;
+    return { minX: -m, minY: -m, maxX: this.map.size.width + m, maxY: this.map.size.height + m };
+  }
+
+  /** A point moved inside the bounds, at least `radius` from their edges. */
+  private clampPoint(point: Vec2, radius: number): Vec2 {
+    const b = this.bounds();
+    return {
+      x: Math.min(Math.max(point.x, b.minX + radius), b.maxX - radius),
+      y: Math.min(Math.max(point.y, b.minY + radius), b.maxY - radius),
+    };
   }
 
   /** Announce a visual effect to clients (explosions, rings, flashes). */
@@ -489,11 +508,7 @@ export class World {
 
   commandMove(unit: Unit, point: Vec2): void {
     if (!unit.alive) return;
-    const r = unit.radius;
-    unit.moveTarget = {
-      x: Math.min(Math.max(point.x, r), this.map.size.width - r),
-      y: Math.min(Math.max(point.y, r), this.map.size.height - r),
-    };
+    unit.moveTarget = this.clampPoint(point, unit.radius);
   }
 
   commandStop(unit: Unit): void {
@@ -704,7 +719,7 @@ export class World {
   // ---- projectiles --------------------------------------------------------------------------
 
   private stepProjectiles(dt: number): void {
-    const { width, height } = this.map.size;
+    const bounds = this.bounds();
     const starts = new Map<EntityId, Vec2>();
     for (const p of [...this.projectiles()]) {
       if (!this.entities.has(p.id)) continue; // destroyed earlier this tick
@@ -716,7 +731,11 @@ export class World {
       const result = this.sweepProjectile(p, from, to);
       if (result === 'destroyed') continue;
       const r = p.radius;
-      const out = p.pos.x < -r || p.pos.y < -r || p.pos.x > width + r || p.pos.y > height + r;
+      const out =
+        p.pos.x < bounds.minX - r ||
+        p.pos.y < bounds.minY - r ||
+        p.pos.x > bounds.maxX + r ||
+        p.pos.y > bounds.maxY + r;
       if (out && result === 'moved') {
         this.entities.delete(p.id);
       } else if (this.expired(p.expiresAt, dt)) {
@@ -832,7 +851,7 @@ export class World {
     const { bounce } = this.config;
     const obstacles = [...this.obstacles()].filter((o) => o.blocksUnits);
     const walls = [...this.terrain.impassableRegions()];
-    const { width, height } = this.map.size;
+    const bounds = this.bounds();
     for (let iter = 0; iter < this.config.collisionIterations; iter++) {
       for (let i = 0; i < units.length; i++) {
         const a = units[i] as Unit;
@@ -844,7 +863,7 @@ export class World {
           if (layersInteract(a, o)) resolveUnitVsCircle(a, o.pos, o.radius, bounce);
         }
         for (const w of walls) resolveUnitVsShape(a, w.shape, bounce);
-        clampToBounds(a, width, height, bounce);
+        clampToBounds(a, bounds, bounce);
       }
     }
   }

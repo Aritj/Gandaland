@@ -110,7 +110,7 @@ describe('collisions', () => {
   it('keeps units inside world bounds', () => {
     const u = createUnit(1, { pos: { x: -50, y: 2000 }, teamId: 'a', radius: 10 });
     u.knockbackVel = { x: -100, y: 100 };
-    clampToBounds(u, 1000, 1000, 0);
+    clampToBounds(u, { minX: 0, minY: 0, maxX: 1000, maxY: 1000 }, 0);
     expect(u.pos).toEqual({ x: 10, y: 990 });
     expect(length(u.knockbackVel)).toBe(0);
   });

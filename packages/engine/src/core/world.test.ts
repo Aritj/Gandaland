@@ -44,6 +44,30 @@ describe('World', () => {
     expect(deaths[0]).toMatchObject({ unitId: u.id, killerId: null, cause: 'hazard:lava' });
   });
 
+  it('bounces units off the map edge by default', () => {
+    const w = makeWorld();
+    const u = w.spawnUnit({ pos: { x: 900, y: 500 }, teamId: 'red', maxHp: 1000 });
+    w.applyKnockback(u, { x: 3000, y: 0 });
+    run(w, 0.5);
+    expect(u.pos.x).toBeLessThanOrEqual(1000 - u.radius);
+    expect(u.knockbackVel.x).toBeLessThanOrEqual(0); // sent back toward the middle
+  });
+
+  it('lets units fly past the map edge with outOfBounds, and walk or teleport back', () => {
+    const teams = new Teams([{ id: 'red', name: 'Red', color: 0 }], { ...FRIENDLY_FIRE.full });
+    const w = new World({ map: testMap(), teams, config: { seed: 1, outOfBounds: 2000 } });
+    const u = w.spawnUnit({ pos: { x: 900, y: 500 }, teamId: 'red', maxHp: 1000 });
+    w.applyKnockback(u, { x: 3000, y: 0 });
+    run(w, 1);
+    expect(u.pos.x).toBeGreaterThan(1300); // off the map, into the lava beyond
+    expect(u.knockbackVel.x).toBeGreaterThanOrEqual(0);
+    expect(u.hp).toBeLessThan(1000); // the lava out there still burns
+    w.commandMove(u, { x: 1500, y: 500 }); // move orders can point off the map too
+    expect(u.moveTarget).toEqual({ x: 1500, y: 500 });
+    w.teleport(u, { x: 5000, y: 500 }); // but not past the outer limit
+    expect(u.pos.x).toBe(3000 - u.radius);
+  });
+
   it('credits the last enemy attacker for a lava death', () => {
     const w = makeWorld();
     const attacker = w.spawnUnit({ pos: { x: 500, y: 500 }, teamId: 'blue' });

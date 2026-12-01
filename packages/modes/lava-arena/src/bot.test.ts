@@ -68,6 +68,18 @@ describe('LavaBot', () => {
     if (cmd?.type === 'move') expect(cmd.x).toBeLessThan(1290);
   });
 
+  it('heads back for the platform when thrown far off the map', () => {
+    const { world, wizard, brain } = setup(BOT_DIFFICULTY.normal);
+    const me = wizard(2600, 800, 'bot', ['fireball']); // way past the map's right edge
+    expect(me.pos.x).toBe(2600); // nothing pulled it back in
+    const cmd = brain.think(world, me);
+    expect(cmd?.type).toBe('move');
+    if (cmd?.type === 'move') {
+      expect(cmd.x).toBeLessThan(800 + 520); // onto the platform (center 800, radius 520)
+      expect(world.terrain.isHazard({ x: cmd.x, y: cmd.y })).toBe(false);
+    }
+  });
+
   it('walks out of a lava lake to the nearest solid ground, and around lakes', () => {
     const { world, wizard, brain, play } = setup(BOT_DIFFICULTY.normal);
     world.terrain.setRegions([

@@ -91,21 +91,29 @@ export function resolveUnitVsShape(unit: Unit, shape: Shape, bounce: number): bo
   return pushOut(unit, signedDistance(shape, unit.pos), bounce);
 }
 
-/** Keep a unit fully inside the world rectangle (0,0)-(width,height). */
-export function clampToBounds(unit: Unit, width: number, height: number, bounce: number): void {
+/** An axis-aligned rectangle. */
+export interface Rect {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** Keep a unit fully inside a rectangle (the world's bounds), bouncing off its sides. */
+export function clampToBounds(unit: Unit, bounds: Rect, bounce: number): void {
   const r = unit.radius;
-  if (unit.pos.x < r) {
-    unit.pos = { x: r, y: unit.pos.y };
+  if (unit.pos.x < bounds.minX + r) {
+    unit.pos = { x: bounds.minX + r, y: unit.pos.y };
     bounceOff(unit, { x: 1, y: 0 }, bounce);
-  } else if (unit.pos.x > width - r) {
-    unit.pos = { x: width - r, y: unit.pos.y };
+  } else if (unit.pos.x > bounds.maxX - r) {
+    unit.pos = { x: bounds.maxX - r, y: unit.pos.y };
     bounceOff(unit, { x: -1, y: 0 }, bounce);
   }
-  if (unit.pos.y < r) {
-    unit.pos = { x: unit.pos.x, y: r };
+  if (unit.pos.y < bounds.minY + r) {
+    unit.pos = { x: unit.pos.x, y: bounds.minY + r };
     bounceOff(unit, { x: 0, y: 1 }, bounce);
-  } else if (unit.pos.y > height - r) {
-    unit.pos = { x: unit.pos.x, y: height - r };
+  } else if (unit.pos.y > bounds.maxY - r) {
+    unit.pos = { x: unit.pos.x, y: bounds.maxY - r };
     bounceOff(unit, { x: 0, y: -1 }, bounce);
   }
 }

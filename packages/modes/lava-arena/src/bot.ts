@@ -183,11 +183,10 @@ export class LavaBot implements BotBrain {
     const inLava = world.terrain.isHazard(me.pos);
     if (inLava || fromCenter > safe) {
       const inward = fromCenter > 1 ? scale(out, -1 / fromCenter) : { x: 0, y: 0 };
-      const home = nearestSafeSpot(
-        world,
-        inLava ? me.pos : add(me.pos, scale(inward, 80)),
-        me.radius + 8,
-      );
+      // Thrown past the platform (maybe far off the map): look for ground from its edge.
+      const edge = add(center, scale(out, (radius - me.radius - 40) / Math.max(1, fromCenter)));
+      const from = !inLava ? add(me.pos, scale(inward, 80)) : fromCenter > radius ? edge : me.pos;
+      const home = nearestSafeSpot(world, from, me.radius + 8);
       const blink = this.readySlot(world, me, 'blink');
       if (blink >= 0 && seen && this.noticedDanger(world, seen, center, radius, me.radius)) {
         this.panic ??= this.random() < d.defense;
