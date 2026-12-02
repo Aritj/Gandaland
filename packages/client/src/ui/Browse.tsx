@@ -2,7 +2,6 @@ import { useState } from 'preact/hooks';
 import { NET_LIMITS } from '@gandaland/engine';
 import { CLIENT_MODES } from '../modes.js';
 import type { GameClient } from '../state/game-client.js';
-import { SettingsForm } from './SettingsForm.js';
 
 export function Browse({ client }: { client: GameClient }) {
   const [creating, setCreating] = useState(false);
@@ -97,12 +96,14 @@ export function Browse({ client }: { client: GameClient }) {
   );
 }
 
+/**
+ * Just the mode and an optional password: the lobby is named after its host, and the mode's
+ * settings start at their defaults, for the host to change in the lobby.
+ */
 function CreateLobby({ client, onClose }: { client: GameClient; onClose: () => void }) {
-  const [name, setName] = useState(`${client.name.value}'s lobby`);
   const [password, setPassword] = useState('');
   const [modeId, setModeId] = useState(CLIENT_MODES.default.id);
   const mode = CLIENT_MODES.get(modeId) ?? CLIENT_MODES.default;
-  const [settings, setSettings] = useState<unknown>(mode.settings.defaults);
 
   return (
     <div class="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -112,9 +113,9 @@ function CreateLobby({ client, onClose }: { client: GameClient; onClose: () => v
           e.preventDefault();
           client.send({
             type: 'lobby.create',
-            name,
+            name: '', // the server names it "<host>'s lobby"
             modeId,
-            settings,
+            settings: mode.settings.defaults,
             ...(password ? { password } : {}),
           });
           onClose();
@@ -122,13 +123,21 @@ function CreateLobby({ client, onClose }: { client: GameClient; onClose: () => v
       >
         <h2>Create lobby</h2>
         <label class="field">
-          <span class="field-label">Lobby name</span>
-          <input
-            value={name}
-            maxLength={NET_LIMITS.maxLobbyNameLength}
-            onInput={(e) => setName(e.currentTarget.value)}
-          />
+          <span class="field-label">Game mode</span>
+          <select
+            value={modeId}
+            onChange={(e) =>
+              setModeId((CLIENT_MODES.get(e.currentTarget.value) ?? CLIENT_MODES.default).id)
+            }
+          >
+            {CLIENT_MODES.list().map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
         </label>
+        <p class="muted small">{mode.description}</p>
         <label class="field">
           <span class="field-label">Password (optional)</span>
           <input
@@ -139,25 +148,7 @@ function CreateLobby({ client, onClose }: { client: GameClient; onClose: () => v
             onInput={(e) => setPassword(e.currentTarget.value)}
           />
         </label>
-        <label class="field">
-          <span class="field-label">Game mode</span>
-          <select
-            value={modeId}
-            onChange={(e) => {
-              const next = CLIENT_MODES.get(e.currentTarget.value) ?? CLIENT_MODES.default;
-              setModeId(next.id);
-              setSettings(next.settings.defaults);
-            }}
-          >
-            {CLIENT_MODES.list().map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p class="muted small">{mode.description}</p>
-        <SettingsForm spec={mode.settings} value={settings} onChange={setSettings} />
+        <p class="muted small">You can change the mode's settings once the lobby is up.</p>
         <div class="row end">
           <button type="button" onClick={onClose}>
             Cancel
