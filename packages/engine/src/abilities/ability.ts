@@ -71,7 +71,8 @@ export function defineAbility<S extends BaseAbilityStats>(
 
 export class AbilityRegistry extends Registry<AbilityDefinition> {}
 
-export function statsAt<S extends BaseAbilityStats>(def: AbilityDefinition<S>, level: number): S {
+/** Stats at a 1-based level (clamped), for abilities and items alike. */
+export function statsAt<S>(def: { readonly levels: readonly S[] }, level: number): S {
   const i = Math.min(Math.max(level, 1), def.levels.length) - 1;
   return def.levels[i] as S;
 }

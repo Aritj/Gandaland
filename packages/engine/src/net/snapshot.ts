@@ -2,7 +2,6 @@ import { statsAt } from '../abilities/ability.js';
 import {
   Layer,
   createUnit,
-  isLink,
   type Entity,
   type Link,
   type Obstacle,
@@ -12,6 +11,7 @@ import {
   type Zone,
 } from '../core/entity.js';
 import type { EntityId, PlayerId, TeamId } from '../core/ids.js';
+import type { Vec2 } from '../math/vec2.js';
 import type { EngineEvents, World } from '../core/world.js';
 import { cloneShape } from '../map/geometry.js';
 import type { TerrainType } from '../map/map-schema.js';
@@ -95,9 +95,13 @@ export interface ProjectileSnapshot {
   y: number;
   r: number;
   team: TeamId | null;
+  /** The unit that fired it. */
+  owner: EntityId | null;
   /** Velocity, for trails and orientation. */
   vx: number;
   vy: number;
+  /** Its `trail` points (a hook's chain), if any. Points in the viewer's fog are left out. */
+  pts?: [number, number][];
 }
 
 /** The local player's ability slots (sent only to the owner). */
@@ -108,6 +112,18 @@ export interface AbilitySlotSnapshot {
   cd: number;
   /** Full cooldown at this level (for the sweep). */
   cdMax: number;
+}
+
+/** The local player's inventory slots (sent only to the owner). */
+export interface ItemSlotSnapshot {
+  id: string;
+  level: number;
+  /** Seconds until its active part is ready. */
+  cd: number;
+  /** Full cooldown at this level (for the sweep). */
+  cdMax: number;
+  /** Uses left, for consumables. */
+  ch?: number;
 }
 
 export interface ObstacleSnapshot {
@@ -137,8 +153,16 @@ export interface TerrainSnapshot {
 /** Gameplay events forwarded to clients (effects, kill feed, sounds). */
 export type GameEventSnapshot =
   | ({ type: 'damage' } & EngineEvents['damage'])
-  /** Death events carry the announcer's callouts for the kill (first blood, streaks...). */
-  | ({ type: 'death'; callouts: Callout[] } & EngineEvents['death'])
+  /**
+   * Death events carry the announcer's callouts for the kill (first blood, streaks...) and the
+   * players involved, so the kill feed can name them even when their units are in the fog.
+   */
+  | ({
+      type: 'death';
+      callouts: Callout[];
+      victimPlayerId: PlayerId | null;
+      killerPlayerId: PlayerId | null;
+    } & EngineEvents['death'])
   | ({ type: 'cast' } & EngineEvents['cast'])
   | ({ type: 'effect' } & EngineEvents['effect']);
 
@@ -146,31 +170,75 @@ const r2 = (n: number): number => Math.round(n * 100) / 100;
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
 
 /**
- * Every entity as a viewer on `viewer.teamId` may see it: enemies hidden by a status
- * (invisibility) are left out, along with links attached to them, so their positions never
- * reach that client. Without a viewer, everything is included.
+ * Every entity as a viewer on `viewer.teamId` may see it (see `VisionSystem.canSee`): hidden
+ * enemies (invisibility, wards) and, with fog of war, everything of theirs outside the team's
+ * vision is left out, so their positions never reach that client. Projectile trails lose the
+ * points the viewer can't see. Without a viewer, everything is included.
  */
 export function snapshotEntities(
   world: World,
   viewer?: { teamId: TeamId | null },
 ): EntitySnapshot[] {
-  const hidden = new Set<EntityId>();
-  if (viewer) {
-    for (const u of world.units()) {
-      if (world.isHidden(u) && !world.teams.isAlly(viewer.teamId, u.teamId)) hidden.add(u.id);
-    }
-  }
   const out: EntitySnapshot[] = [];
   for (const e of world.entities.values()) {
-    if (hidden.has(e.id)) continue;
-    if (isLink(e) && (hidden.has(e.a) || hidden.has(e.b))) continue;
-    out.push(snapshotEntity(e, world.time));
+    if (viewer && !world.vision.canSee(viewer.teamId, e)) continue;
+    const snap = snapshotEntity(e, world.time, { world });
+    if (snap.kind === 'projectile' && snap.pts && viewer && world.vision.fogOfWar) {
+      if (!world.teams.isAlly(viewer.teamId, e.teamId)) {
+        snap.pts = snap.pts.filter(([x, y]) => world.vision.inVision(viewer.teamId, { x, y }));
+      }
+    }
+    out.push(snap);
   }
   return out;
 }
 
-/** One entity in wire format. `time` is the world time (for zone and link timers). */
-export function snapshotEntity(e: Entity, time = 0): EntitySnapshot {
+/** The viewer team's vision circles as `[x, y, radius]`, for drawing the fog. */
+export function snapshotVision(world: World, teamId: TeamId | null): [number, number, number][] {
+  return world.vision
+    .sources(teamId)
+    .map((c) => [Math.round(c.x), Math.round(c.y), Math.round(c.r)] as [number, number, number]);
+}
+
+/**
+ * The events a team may know about. Without fog of war, all of them. With it: effects only
+ * where the team can see (or of its own team), damage and casts only on units it can see, and
+ * every death (the kill feed is public).
+ */
+export function eventsForTeam(
+  world: World,
+  events: readonly GameEventSnapshot[],
+  teamId: TeamId | null,
+): GameEventSnapshot[] {
+  if (!world.vision.fogOfWar) return [...events];
+  const sees = (id: EntityId): boolean => {
+    const e = world.get(id);
+    return !!e && world.vision.canSee(teamId, e);
+  };
+  return events.filter((ev) => {
+    switch (ev.type) {
+      case 'death':
+        return true;
+      case 'damage':
+        return sees(ev.targetId);
+      case 'cast':
+        return sees(ev.casterId);
+      case 'effect':
+        return (
+          (ev.teamId != null && world.teams.isAlly(teamId, ev.teamId)) ||
+          world.vision.inVision(teamId, ev.pos, ev.radius ?? 0) ||
+          (ev.to !== undefined && world.vision.inVision(teamId, ev.to))
+        );
+    }
+  });
+}
+
+/**
+ * One entity in wire format. `time` is the world time (for zone and link timers); with
+ * `opts.world`, units carry their walking speed with bonuses (what client prediction needs).
+ */
+export function snapshotEntity(e: Entity, time = 0, opts: { world?: World } = {}): EntitySnapshot {
+  const { world } = opts;
   if (e.kind === 'zone') {
     return {
       kind: 'zone',
@@ -228,7 +296,7 @@ export function snapshotEntity(e: Entity, time = 0): EntitySnapshot {
       kx: r2(e.knockbackVel.x),
       ky: r2(e.knockbackVel.y),
       mt: e.moveTarget ? [r2(e.moveTarget.x), r2(e.moveTarget.y)] : null,
-      speed: e.moveSpeed,
+      speed: world ? r2(world.moveSpeed(e)) : e.moveSpeed,
       mass: e.mass,
       kbm: r3(e.knockbackMul),
       fz: e.frozen,
@@ -243,8 +311,10 @@ export function snapshotEntity(e: Entity, time = 0): EntitySnapshot {
       y: r2(e.pos.y),
       r: e.radius,
       team: e.teamId,
+      owner: e.ownerId,
       vx: r2(e.vel.x),
       vy: r2(e.vel.y),
+      ...(e.trail ? { pts: e.trail.map((p) => [r2(p.x), r2(p.y)] as [number, number]) } : {}),
     };
   }
   return {
@@ -294,6 +364,7 @@ function statusFromSnapshot(s: StatusSnapshot): StatusEffect {
     expiresAt: s.left,
     breaksOnCast: false,
     color: s.c ?? null,
+    mods: {},
     hooks: {},
   };
 }
@@ -321,6 +392,24 @@ export function snapshotAbilities(world: World, unit: Unit): (AbilitySlotSnapsho
   });
 }
 
+/** A unit's inventory with cooldowns and charges, for its owner's item bar. */
+export function snapshotItems(world: World, unit: Unit): (ItemSlotSnapshot | null)[] {
+  return unit.items.map((slot) => {
+    if (!slot) return null;
+    const def = world.items.definition(slot);
+    return {
+      id: slot.itemId,
+      level: slot.level,
+      cd: r2(world.items.cooldownLeft(slot)),
+      cdMax: def ? (statsAt(def, slot.level).cooldown ?? 0) : 0,
+      ...(slot.charges !== null ? { ch: slot.charges } : {}),
+    };
+  });
+}
+
+const trailFrom = (pts: [number, number][] | undefined): Vec2[] | null =>
+  pts ? pts.map(([x, y]) => ({ x, y })) : null;
+
 /** Build (or update in place, if `existing` matches) an entity from its snapshot. */
 export function entityFromSnapshot(s: EntitySnapshot, existing?: Entity): Entity {
   if (s.kind === 'zone') {
@@ -340,6 +429,8 @@ export function entityFromSnapshot(s: EntitySnapshot, existing?: Entity): Entity
             abilityId: null,
             createdAt: 0,
             expiresAt: 0,
+            sight: 0,
+            hidden: false,
             hooks: {},
           };
     zone.pos = { x: s.x, y: s.y };
@@ -386,6 +477,7 @@ export function entityFromSnapshot(s: EntitySnapshot, existing?: Entity): Entity
     if (existing?.kind === 'projectile' && existing.id === s.id) {
       existing.pos = { x: s.x, y: s.y };
       existing.vel = { x: s.vx, y: s.vy };
+      existing.trail = trailFrom(s.pts);
       return existing;
     }
     const projectile: Projectile = {
@@ -397,12 +489,14 @@ export function entityFromSnapshot(s: EntitySnapshot, existing?: Entity): Entity
       teamId: s.team,
       layers: Layer.Projectile,
       collidesWith: 0,
-      ownerId: null,
+      ownerId: s.owner ?? null,
       abilityId: null,
       vel: { x: s.vx, y: s.vy },
       expiresAt: Infinity,
       hitIds: new Set(),
       structureDamage: 0,
+      bounces: 0,
+      trail: trailFrom(s.pts),
       hooks: {},
     };
     return projectile;

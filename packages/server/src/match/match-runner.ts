@@ -1,7 +1,10 @@
 import {
+  eventsForTeam,
   snapshotAbilities,
   snapshotEntities,
+  snapshotItems,
   snapshotTerrain,
+  snapshotVision,
   KillTracker,
   type BotBrain,
   type Callout,
@@ -81,9 +84,17 @@ export class MatchRunner {
     this.tickMs = 1000 / opts.tickRate;
     const { events } = controller.world;
     events.on('damage', (e) => this.events.push({ type: 'damage', ...e }));
-    events.on('death', (e) =>
-      this.events.push({ type: 'death', ...e, callouts: this.callouts(e) }),
-    );
+    events.on('death', (e) => {
+      const playerOf = (id: EntityId | null): PlayerId | null =>
+        id === null ? null : (controller.world.getUnit(id)?.playerId ?? null);
+      this.events.push({
+        type: 'death',
+        ...e,
+        callouts: this.callouts(e),
+        victimPlayerId: playerOf(e.unitId),
+        killerPlayerId: playerOf(e.killerId),
+      });
+    });
     events.on('cast', (e) => this.events.push({ type: 'cast', ...e }));
     events.on('effect', (e) => this.events.push({ type: 'effect', ...e }));
   }
@@ -249,37 +260,53 @@ export class MatchRunner {
     const { world } = this.controller;
     // The ability system validates everything (cooldown, frozen, target, range).
     if (cmd.type === 'cast') world.abilities.cast(unit, cmd.slot, cmd.target);
+    else if (cmd.type === 'use') world.items.use(unit, cmd.slot, cmd.target);
     else if (cmd.type === 'move') world.commandMove(unit, { x: cmd.x, y: cmd.y });
     else world.commandStop(unit);
   }
 
   private sendSnapshots(): void {
     const { world } = this.controller;
-    // What each team may see (invisible enemies are left out), built once per team.
-    const byTeam = new Map<string, EntitySnapshot[]>();
-    const entitiesFor = (teamId: string | null): EntitySnapshot[] => {
-      const key = teamId ?? '';
-      let list = byTeam.get(key);
-      if (!list) byTeam.set(key, (list = snapshotEntities(world, { teamId })));
-      return list;
-    };
+    // What each team may see (invisible enemies and, with fog of war, everything of theirs
+    // outside the team's vision are left out), built once per team.
+    interface TeamView {
+      entities: EntitySnapshot[];
+      events: GameEventSnapshot[];
+      vision?: [number, number, number][];
+    }
     const events = this.events.splice(0);
+    const byTeam = new Map<string, TeamView>();
+    const viewFor = (teamId: string | null): TeamView => {
+      const key = teamId ?? '';
+      let view = byTeam.get(key);
+      if (!view) {
+        view = {
+          entities: snapshotEntities(world, { teamId }),
+          events: eventsForTeam(world, events, teamId),
+          ...(world.config.fogOfWar ? { vision: snapshotVision(world, teamId) } : {}),
+        };
+        byTeam.set(key, view);
+      }
+      return view;
+    };
     for (const p of this.players.values()) {
       if (p.conn.bufferedAmount > MAX_BUFFERED_BYTES) continue;
       const terrainChanged = p.terrainVersion !== world.terrain.version;
       p.terrainVersion = world.terrain.version;
       const unit = this.controller.controlledUnit(p.id);
       // Players without a unit spectate and see everything.
-      const entities = unit ? entitiesFor(unit.teamId) : snapshotEntities(world);
+      const view = unit ? viewFor(unit.teamId) : { entities: snapshotEntities(world), events };
       p.conn.send({
         type: 'snapshot',
         tick: world.tick,
         ack: p.ack,
         you: unit?.id ?? null,
         abilities: unit ? snapshotAbilities(world, unit) : [],
-        entities,
+        items: unit ? snapshotItems(world, unit) : [],
+        entities: view.entities,
+        ...(view.vision ? { vision: view.vision } : {}),
         ...(terrainChanged ? { terrain: snapshotTerrain(world.terrain) } : {}),
-        events,
+        events: view.events,
         mode: this.controller.serializeForPlayer(p.id),
       });
     }

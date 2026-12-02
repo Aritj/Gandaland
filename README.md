@@ -4,8 +4,13 @@ A self-hostable, browser-based platform for real-time multiplayer arena games: t
 ability-based game modes in the spirit of classic RTS-engine custom maps. Create a
 password-protected lobby, pick a game mode and its settings (FFA or teams), and play with friends.
 
-The first mode is **Lava Arena**: wizards on a shrinking platform surrounded by lava. Knock your
-enemies into the lava and be the last one standing.
+Two modes so far:
+
+- **Lava Arena**: wizards on a shrinking platform surrounded by lava. Knock your enemies into
+  the lava and be the last one standing.
+- **Hook Arena**: two teams on opposite banks of a river nobody can cross on foot. Throw chained
+  hooks that bounce off the rocks, drag enemies across, and be the first team to the kill goal.
+  Hook upgrades, items, runes drifting down the river, wards and fog of war.
 
 > **Status: milestone 7 of 8.** Lava Arena is playable with friends or bots: rounds with a
 > shrinking platform, gold and a shop of ten spells between rounds, reconnecting after a
@@ -115,6 +120,7 @@ packages/
   client/              the browser app (Vite + PixiJS)
   server/              Fastify + WebSocket server: runs matches, serves the built client
   modes/lava-arena/    the Lava Arena mode: config, maps (JSON), rules
+  modes/hook-arena/    the Hook Arena mode: the hook, runes, items, maps (JSON), rules
   modes/sandbox/       a minimal second mode: open meadow, practice dummies
 docs/                  architecture notes, guides, map JSON schema
 ```
@@ -149,6 +155,8 @@ open a pull request. See [docs/adding-a-map.md](docs/adding-a-map.md).
    reconnecting, bots, key rebinding, Docker, hosting guide
 8. Teams polish, once free-for-all feels right: in-game team chat, ally visuals, gold sharing
    (team lobbies, friendly fire and team scoring already work)
+9. ✅ Engine: items, modifiers, fog of war and wards, bouncing projectiles, root/stun/flying
+   statuses; Hook Arena, the second full mode
 
 ## License
 

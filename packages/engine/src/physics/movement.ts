@@ -1,5 +1,5 @@
 import { add, angleOf, length, lengthSq, scale, sub, vec2 } from '../math/vec2.js';
-import type { Unit } from '../core/entity.js';
+import { canWalk, type Unit } from '../core/entity.js';
 
 export interface MotionConfig {
   /** Knockback decay rate per second (velocity *= e^(-friction * dt)). */
@@ -20,23 +20,26 @@ export const DEFAULT_MOTION: MotionConfig = {
 };
 
 /**
- * Advance one unit's motion: walk toward its move target, then apply decaying knockback.
- * Pure function of the unit's state, shared by the server sim and client-side prediction.
+ * Advance one unit's motion: walk toward its move target (unless it can't walk: frozen,
+ * rooted, stunned), then apply decaying knockback. Pure function of the unit's state, shared
+ * by the server sim and client-side prediction. `moveSpeed` is its walking speed with bonuses
+ * (the world passes `World.moveSpeed(unit)`).
  */
 export function stepUnitMotion(
   unit: Unit,
   dt: number,
   cfg: MotionConfig,
   speedMultiplier = 1,
+  moveSpeed = unit.moveSpeed,
 ): void {
   if (dt <= 0) return;
   const kbSpeed = length(unit.knockbackVel);
   const control = cfg.knockbackControlLoss > 0 ? 1 / (1 + kbSpeed / cfg.knockbackControlLoss) : 1;
 
-  if (unit.alive && !unit.frozen && unit.moveTarget) {
+  if (unit.moveTarget && canWalk(unit)) {
     const to = sub(unit.moveTarget, unit.pos);
     const dist = length(to);
-    const maxStep = unit.moveSpeed * speedMultiplier * control * dt;
+    const maxStep = moveSpeed * speedMultiplier * control * dt;
     if (dist <= maxStep) {
       unit.vel = scale(to, 1 / dt);
       unit.pos = { ...unit.moveTarget };

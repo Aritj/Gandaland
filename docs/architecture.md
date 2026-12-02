@@ -31,7 +31,7 @@ and other modes are not touched.
   `dealDamage` and `applyKnockback`, so abilities never check it themselves.
 - **Kill credit**: units remember recent enemy attackers. A lava death within the credit
   window counts as a kill for the last attacker, and earlier attackers get assists.
-- **Events**: `damage`, `knockback`, `death`, `cast` and `effect`. Scoring, gold, sounds and
+- **Events**: `damage`, `knockback`, `death`, `cast`, `use` (an item) and `effect`. Scoring, gold, sounds and
   effects subscribe to them.
 
 ## Maps
@@ -120,15 +120,25 @@ client's `OnlineGame`.
   `onHitProjectile`, `onExpire`). Hits are swept, against units and obstacles and also between
   projectiles (in relative motion), so fast shots never tunnel. Owner immunity and
   friendly-fire collision rules live in the engine.
+- **Bounces**: `onHitObstacle` gets the obstacle (null for walls and the map's edge) and a
+  `Contact` (point and outward normal). Returning `bounce` reflects the projectile and sweeps
+  the rest of its move in the new direction (up to four bounces a tick), and `p.bounces`
+  counts them. Walls are terrain that blocks projectiles; with `outOfBounds: 0` the map's edge
+  is one too. A `pass` handler that changes the projectile's velocity (a hook that caught
+  someone stops) ends its move at the contact point. `p.trail` is a polyline clients draw (a
+  hook's chain through its bounce points); snapshots send it as `pts`.
 - **Effects**: `world.emitEffect({ kind, pos, ... })` is a visual-only event forwarded in
   snapshots. Clients draw it with whatever renderer the mode registered for that kind.
 - **Status effects, zones and links**: timed objects with hooks. Statuses sit on units (tick
   before movement, end on expiry, death, respawn or cast) and can intercept projectiles. Zones
   are areas on the ground; links join two entities and break when either end goes. Each step:
   statuses → zones → links → movement → collisions → projectiles → hazards → expiry.
-- **Visibility**: `snapshotEntities(world, { teamId })` leaves out enemies with the `hidden`
-  status tag, and links attached to them. The runner builds one list per team, so an invisible
-  wizard's position never reaches enemy clients.
+- **Status tags the engine acts on** (`STATUS_TAGS`): `hidden` (enemies don't see you),
+  `rooted` (can't walk), `stunned` (can't walk, cast or use items) and `flying` (passes over
+  obstacles, walls and impassable terrain: a brute dragged over the river). Any other tag is
+  the mode's own.
+- **Visibility**: see [Vision and fog of war](#vision-and-fog-of-war). The runner builds one
+  entity list per team, so nothing a team can't see reaches its clients.
 - **Kill credit**: the last enemy hit within the credit window gets the kill. So does the
   attacker who knocked the victim off safe ground, if the victim never made it back, however
   long the swim. Each remembered hit keeps its cause, so a death event says both what
@@ -154,3 +164,50 @@ maxSlots)` says what buying an ability would do: buy into the first free slot, u
   each round end (`config.economy`), and opens a timed `shop` phase between rounds. Purchases are
   mode messages (`shop.buy { ability, toLevel }`, `shop.ready { ready }`); `toLevel` makes a
   doubled click harmless. Each player's gold travels only in their own mode state.
+
+## Items and modifiers
+
+- **Modifiers** (`World.mod(unit, key)`): a named number summed from three places: the unit's
+  permanent `bonuses` (upgrades bought, level-ups), its statuses' `mods` (a haste rune, a slow)
+  and its items' `mods` (passives). The engine reads `moveSpeed`, `moveSpeedPct` and `sight`
+  itself (`World.moveSpeed(unit)` is what walking, snapshots and prediction use). Any other key
+  is the mode's: Hook Arena's hook reads `hookDamage`, `hookLifesteal`, `hookDamagePerBounce`
+  and more, so an upgrade, an item or a rune can all change it without knowing each other.
+- **Items** (`engine/src/items/`): `defineItem({ levels, mods?, targeting?, onUse?, charges? })`.
+  Passive items only have `mods`. Active items are aimed and validated exactly like abilities
+  (`resolveTarget` is shared). Consumables have `charges` (uses per purchase, a cap) and vanish
+  at 0. `world.items` (the `ItemSystem`) grants, upgrades, restocks, removes and uses them;
+  units hold `items[slot] = { itemId, level, readyAt, charges }`.
+- **Protocol**: `use { slot, target }` next to `cast`. Snapshots carry the receiving player's
+  own `items` (cooldowns, charges). A mode with items (`GameModeDefinition.items`) gets a second
+  bar on the client, on keys 1–6 (rebindable).
+- **Shop pricing**: `itemOffer(def, inventory, gold, maxSlots)` (`buy`, `upgrade`, `restock`,
+  `maxed`, `no-slot`), shared by server and client like `shopOffer` for abilities.
+
+## Vision and fog of war
+
+- **Who sees what** (`engine/src/vision/vision.ts`): `world.vision.canSee(teamId, entity)`.
+  Allies are always visible. Enemies with the `hidden` tag and zones with `hidden` (wards) never
+  are. With `WorldConfig.fogOfWar` on, enemies, their projectiles and their zones are visible
+  only inside the team's vision: circles around its living units (`unit.sight` plus the `sight`
+  modifier) and around its zones with `sight` (wards, flares). Obstacles and terrain are always
+  visible. A link is visible when both of its ends are.
+- **Everything asks `canSee`**: snapshots (`snapshotEntities(world, { teamId })`), unit
+  targeting (you can't click what you can't see) and bots. Events are filtered per team too
+  (`eventsForTeam`): damage and casts only for what the team can see, effects only when they're
+  in vision or the team's own. Deaths always go out, for the kill feed. A projectile's trail
+  points inside the viewer's fog are dropped.
+- **Client**: snapshots carry the team's `vision` circles, and `FogLayer` (client-kit) darkens
+  everything outside them with a soft edge.
+
+## Adopting items and fog in Lava Arena
+
+Both are off unless a mode turns them on, so Lava Arena is unchanged. To use them there:
+
+- **Fog**: set `fogOfWar` in `createArenaWorld`'s config (a lobby toggle is one `field.bool`).
+  The bot already asks `vision.canSee`, and Homing Orb only locks on to wizards the caster's
+  team can see. Lava maps are small, so `unit.sight` would want to be around 450–550.
+- **Items**: give `lavaArenaDefinition` an `items` registry, put items in the between-rounds
+  shop next to spells (with `itemOffer`), and handle `shop.item` messages in the match the way
+  Hook Arena does. Spells that want to scale read modifier keys (`world.mod(caster,
+'fireballDamage')`), so a "+20% fireball damage" item is just `mods`.

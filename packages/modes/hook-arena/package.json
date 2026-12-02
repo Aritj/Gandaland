@@ -1,0 +1,20 @@
+{
+  "name": "@gandaland/mode-hook-arena",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Hook Arena: two teams, a river between them, and chained hooks that bounce.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/server.ts",
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@gandaland/client-kit": "workspace:*",
+    "@gandaland/engine": "workspace:*",
+    "pixi.js": "^8.23.0"
+  }
+}

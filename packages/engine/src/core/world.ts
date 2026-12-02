@@ -1,4 +1,4 @@
-import { add, distance, lerp, scale, type Vec2 } from '../math/vec2.js';
+import { add, distance, dot, lerp, normalize, scale, sub, type Vec2 } from '../math/vec2.js';
 import { Rng } from '../math/rng.js';
 import { Terrain } from '../map/terrain.js';
 import type { MapDefinition } from '../map/map-schema.js';
@@ -15,17 +15,23 @@ import {
 import { Teams, type FriendlyFireEffect } from '../teams/teams.js';
 import type { AbilityRegistry } from '../abilities/ability.js';
 import { AbilitySystem } from '../abilities/ability-system.js';
+import type { ItemRegistry } from '../items/item.js';
+import { ItemSystem } from '../items/item-system.js';
+import { VisionSystem } from '../vision/vision.js';
 import { EventBus } from './events.js';
 import {
   Layer,
+  MOD,
   STATUS_TAGS,
   createUnit,
+  hasStatusTag,
   isLink,
   isObstacle,
   isProjectile,
   isUnit,
   isZone,
   layersInteract,
+  type Contact,
   type Entity,
   type EntityBase,
   type HitResponse,
@@ -65,6 +71,11 @@ export interface WorldConfig {
    * the screen and into the lava beyond, instead of off an invisible wall back toward the middle.
    */
   outOfBounds: number;
+  /**
+   * Fog of war: teams see enemies (and their projectiles and zones) only inside their vision
+   * (`unit.sight`, zones with `sight`). See `VisionSystem`.
+   */
+  fogOfWar: boolean;
   seed?: number;
 }
 
@@ -77,7 +88,13 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   knockbackGrowth: { enabled: false, perDamage: 0.01, max: 3 },
   hazards: true,
   outOfBounds: 0,
+  fogOfWar: false,
 };
+
+/** Bounces a projectile may make in one tick (a corner can send it back and forth). */
+const MAX_BOUNCES_PER_TICK = 4;
+/** How far a bounced projectile is moved off the surface, so it doesn't touch it again. */
+const BOUNCE_CLEARANCE = 0.5;
 
 export interface DamageEvent {
   targetId: EntityId;
@@ -109,6 +126,12 @@ export interface CastEvent {
   abilityId: string;
 }
 
+/** An active item was used. */
+export interface UseEvent {
+  casterId: EntityId;
+  itemId: string;
+}
+
 /**
  * A purely visual moment (explosion, shockwave ring, blink flash) for clients to render.
  * `kind` is mode-defined; clients look it up in their effect registry.
@@ -127,6 +150,7 @@ export interface EngineEvents {
   knockback: KnockbackEvent;
   death: DeathEvent;
   cast: CastEvent;
+  use: UseEvent;
   effect: EffectEvent;
 }
 
@@ -136,6 +160,8 @@ export interface WorldOptions {
   config?: Partial<WorldConfig>;
   /** Abilities units in this world can own and cast. */
   abilities?: AbilityRegistry;
+  /** Items units in this world can carry and use. */
+  items?: ItemRegistry;
 }
 
 export interface EffectOptions {
@@ -165,6 +191,8 @@ export class World {
   readonly rng: Rng;
   readonly entities = new Map<EntityId, Entity>();
   readonly abilities: AbilitySystem;
+  readonly items: ItemSystem;
+  readonly vision: VisionSystem;
   time = 0;
   tick = 0;
   private nextId = 1;
@@ -176,6 +204,8 @@ export class World {
     this.teams = opts.teams ?? new Teams();
     this.rng = new Rng(this.config.seed);
     this.abilities = new AbilitySystem(this, opts.abilities);
+    this.items = new ItemSystem(this, opts.items);
+    this.vision = new VisionSystem(this);
     for (const o of opts.map.obstacles) {
       const obstacle = this.spawnObstacle({
         pos: o.center,
@@ -291,6 +321,8 @@ export class World {
       expiresAt: this.time + opts.lifetime,
       hitIds: new Set(),
       structureDamage: opts.structureDamage ?? 0,
+      bounces: 0,
+      trail: null,
       hooks: opts.hooks ?? {},
     };
     this.entities.set(p.id, p);
@@ -317,13 +349,15 @@ export class World {
       renderKey: opts.renderKey,
       pos: { ...opts.pos },
       radius: opts.radius,
-      teamId: opts.owner?.teamId ?? null,
+      teamId: opts.teamId !== undefined ? opts.teamId : (opts.owner?.teamId ?? null),
       layers: Layer.None,
       collidesWith: Layer.None,
       ownerId: opts.owner?.id ?? null,
       abilityId: opts.abilityId ?? null,
       createdAt: this.time,
       expiresAt: this.time + opts.lifetime,
+      sight: opts.sight ?? 0,
+      hidden: opts.hidden ?? false,
       hooks: opts.hooks ?? {},
     };
     this.entities.set(z.id, z);
@@ -417,6 +451,7 @@ export class World {
       tags: opts.tags ?? [],
       breaksOnCast: opts.breaksOnCast ?? false,
       color: opts.color ?? null,
+      mods: opts.mods ?? {},
       hooks: opts.hooks ?? {},
     };
     unit.statuses.push(status);
@@ -434,7 +469,26 @@ export class World {
   }
 
   hasTag(unit: Unit, tag: string): boolean {
-    return unit.statuses.some((s) => s.tags.includes(tag));
+    return hasStatusTag(unit, tag);
+  }
+
+  // ---- modifiers --------------------------------------------------------------------------
+
+  /**
+   * A named bonus on a unit: its permanent `bonuses`, plus every status's `mods`, plus every
+   * carried item's `mods`. Abilities read their own keys (`world.mod(caster, 'hookDamage')`);
+   * the engine applies `MOD.moveSpeed`, `MOD.moveSpeedPct` and `MOD.sight` itself.
+   */
+  mod(unit: Unit, key: string): number {
+    let sum = unit.bonuses[key] ?? 0;
+    for (const s of unit.statuses) sum += s.mods[key] ?? 0;
+    return sum + this.items.modSum(unit, key);
+  }
+
+  /** Walking speed with bonuses (before terrain): (base + flat) × (1 + percent). */
+  moveSpeed(unit: Unit): number {
+    const flat = unit.moveSpeed + this.mod(unit, MOD.moveSpeed);
+    return Math.max(0, flat * Math.max(0, 1 + this.mod(unit, MOD.moveSpeedPct)));
   }
 
   /** Invisible to enemies (they don't get it in snapshots and shouldn't be able to target it). */
@@ -462,6 +516,7 @@ export class World {
   teleport(unit: Unit, point: Vec2): void {
     unit.pos = this.clampPoint(point, unit.radius);
     unit.moveTarget = null;
+    this.vision.invalidate();
   }
 
   /** Where units (and projectiles) can be: the map, plus `config.outOfBounds` all around. */
@@ -541,6 +596,14 @@ export class World {
     return dealt;
   }
 
+  /** Restore hit points (capped at max). Returns how much was healed. */
+  heal(target: Unit, amount: number): number {
+    if (!target.alive || amount <= 0) return 0;
+    const healed = Math.min(amount, target.maxHp - target.hp);
+    target.hp += healed;
+    return healed;
+  }
+
   /** Add an impulse (velocity change before mass / multiplier) to a unit's knockback. */
   applyKnockback(target: Unit, impulse: Vec2, opts: EffectOptions = {}): boolean {
     if (!target.alive) return false;
@@ -576,6 +639,7 @@ export class World {
     unit.recentAttackers.clear();
     unit.lastSafeAt = this.time;
     this.clearStatuses(unit, 'removed');
+    this.vision.invalidate();
   }
 
   /**
@@ -635,7 +699,8 @@ export class World {
 
     for (const u of units) {
       if (!u.alive) continue;
-      stepUnitMotion(u, dt, this.config.motion, this.terrain.sample(u.pos).type.speedMultiplier);
+      const terrainSpeed = this.terrain.sample(u.pos).type.speedMultiplier;
+      stepUnitMotion(u, dt, this.config.motion, terrainSpeed, this.moveSpeed(u));
     }
 
     this.resolveCollisions(units.filter((u) => u.alive));
@@ -748,14 +813,32 @@ export class World {
 
   /**
    * Move a projectile along its path, resolving hits in order. A status on the unit hit (a
-   * spell shield) may intercept it, which stops it at the contact point for this tick.
+   * spell shield) may intercept it, which stops it at the contact point for this tick. A
+   * `bounce` off an obstacle, a wall or the map's edge reflects it and sweeps the rest of the
+   * way in the new direction (up to `MAX_BOUNCES_PER_TICK` times).
    */
   private sweepProjectile(
     p: Projectile,
     from: Vec2,
     to: Vec2,
   ): 'destroyed' | 'intercepted' | 'moved' {
-    type Hit = { t: number; unit: Unit } | { t: number; obstacle: Obstacle | null };
+    for (let leg = 0; ; leg++) {
+      const result = this.sweepLeg(p, from, to, leg < MAX_BOUNCES_PER_TICK);
+      if (typeof result === 'string') return result;
+      ({ from, to } = result);
+    }
+  }
+
+  /** One straight leg of a projectile's move. Returns the next leg after a bounce. */
+  private sweepLeg(
+    p: Projectile,
+    from: Vec2,
+    to: Vec2,
+    mayBounce: boolean,
+  ): 'destroyed' | 'intercepted' | 'moved' | { from: Vec2; to: Vec2 } {
+    type Hit =
+      | { t: number; unit: Unit }
+      | { t: number; obstacle: Obstacle | null; normal: (point: Vec2) => Vec2 };
     const hits: Hit[] = [];
     for (const u of this.units()) {
       if (!u.alive || u.id === p.ownerId || p.hitIds.has(u.id) || !layersInteract(p, u)) continue;
@@ -767,19 +850,17 @@ export class World {
     for (const o of this.obstacles()) {
       if (!o.blocksProjectiles) continue;
       const t = sweptCircleHit(from, to, p.radius, o.pos, o.radius);
-      if (t !== null) hits.push({ t, obstacle: o });
+      if (t !== null) hits.push({ t, obstacle: o, normal: (at) => normalize(sub(at, o.pos)) });
     }
-    const samples = 4;
-    for (let i = 1; i <= samples; i++) {
-      if (this.terrain.sample(lerp(from, to, i / samples)).type.blocksProjectiles) {
-        hits.push({ t: i / samples, obstacle: null });
-        break;
-      }
-    }
+    const wall = this.terrainHit(from, to, p.radius);
+    if (wall) hits.push({ t: wall.t, obstacle: null, normal: () => wall.normal });
+    const edge = this.boundsHit(from, to, p.radius);
+    if (edge) hits.push({ t: edge.t, obstacle: null, normal: () => edge.normal });
     hits.sort((a, b) => a.t - b.t);
 
     for (const hit of hits) {
       p.pos = lerp(from, to, hit.t);
+      const vel = { ...p.vel };
       let response: HitResponse;
       if ('unit' in hit) {
         if (!hit.unit.alive) continue;
@@ -790,19 +871,85 @@ export class World {
         }
         p.hitIds.add(hit.unit.id);
         response = p.hooks.onHitUnit?.(this, p, hit.unit) ?? 'destroy';
+        if (response === 'bounce') response = 'pass'; // units aren't walls
       } else {
+        const contact: Contact = { point: { ...p.pos }, normal: hit.normal(p.pos) };
+        // Already moving away from it (e.g. it started out touching): not a hit.
+        if (dot(p.vel, contact.normal) >= 0 && hit.t === 0) continue;
         if (hit.obstacle && p.structureDamage > 0) {
           this.damageObstacle(hit.obstacle, p.structureDamage);
         }
-        response = p.hooks.onHitObstacle?.(this, p, hit.obstacle) ?? 'destroy';
+        response = p.hooks.onHitObstacle?.(this, p, hit.obstacle, contact) ?? 'destroy';
+        if (response === 'bounce' && this.entities.has(p.id)) {
+          const vn = dot(p.vel, contact.normal);
+          if (vn < 0) p.vel = sub(p.vel, scale(contact.normal, 2 * vn));
+          p.bounces++;
+          p.pos = add(p.pos, scale(contact.normal, BOUNCE_CLEARANCE));
+          if (!mayBounce) return 'moved';
+          const rest = distance(from, to) * (1 - hit.t);
+          return { from: p.pos, to: add(p.pos, scale(normalize(p.vel), rest)) };
+        }
       }
       if (response === 'destroy' || !this.entities.has(p.id)) {
         this.entities.delete(p.id);
         return 'destroyed';
       }
+      // The handler stopped or turned it (a hook that caught someone): its move ends here.
+      if (p.vel.x !== vel.x || p.vel.y !== vel.y) return 'moved';
     }
     p.pos = to;
     return 'moved';
+  }
+
+  /**
+   * Where a circle of `radius` moving from `from` to `to` first runs into terrain that blocks
+   * projectiles (its leading edge, found by sampling then bisecting), and the wall's normal.
+   */
+  private terrainHit(from: Vec2, to: Vec2, radius: number): { t: number; normal: Vec2 } | null {
+    const len = distance(from, to);
+    if (len < 1e-9) return null;
+    const dir = scale(sub(to, from), 1 / len);
+    const edge = (t: number): Vec2 => add(lerp(from, to, t), scale(dir, radius));
+    const blocks = (t: number): boolean => this.terrain.sample(edge(t)).type.blocksProjectiles;
+    if (blocks(0)) {
+      // Already touching a wall (fired point-blank into it).
+      return { t: 0, normal: this.terrain.wallNormal(from, edge(0)) ?? scale(dir, -1) };
+    }
+    const samples = Math.max(4, Math.ceil(len / 12));
+    for (let i = 1; i <= samples; i++) {
+      if (!blocks(i / samples)) continue;
+      let lo = (i - 1) / samples;
+      let hi = i / samples;
+      for (let k = 0; k < 8; k++) {
+        const mid = (lo + hi) / 2;
+        if (blocks(mid)) hi = mid;
+        else lo = mid;
+      }
+      const normal = this.terrain.wallNormal(edge(lo), edge(hi)) ?? scale(dir, -1);
+      return { t: lo, normal };
+    }
+    return null;
+  }
+
+  /** Where a circle moving from `from` to `to` reaches the world's bounds (if it starts inside). */
+  private boundsHit(from: Vec2, to: Vec2, radius: number): { t: number; normal: Vec2 } | null {
+    const b = this.bounds();
+    const minX = b.minX + radius;
+    const minY = b.minY + radius;
+    const maxX = b.maxX - radius;
+    const maxY = b.maxY - radius;
+    if (from.x < minX || from.x > maxX || from.y < minY || from.y > maxY) return null;
+    let best: { t: number; normal: Vec2 } | null = null;
+    const consider = (t: number, normal: Vec2): void => {
+      if (t >= 0 && t <= 1 && (!best || t < best.t)) best = { t, normal };
+    };
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    if (to.x < minX && dx < 0) consider((minX - from.x) / dx, { x: 1, y: 0 });
+    if (to.x > maxX && dx > 0) consider((maxX - from.x) / dx, { x: -1, y: 0 });
+    if (to.y < minY && dy < 0) consider((minY - from.y) / dy, { x: 0, y: 1 });
+    if (to.y > maxY && dy > 0) consider((maxY - from.y) / dy, { x: 0, y: -1 });
+    return best;
   }
 
   private interceptedByStatus(p: Projectile, unit: Unit): boolean {
@@ -859,10 +1006,12 @@ export class World {
           const b = units[j] as Unit;
           if (layersInteract(a, b)) resolveUnitPair(a, b, bounce);
         }
-        for (const o of obstacles) {
-          if (layersInteract(a, o)) resolveUnitVsCircle(a, o.pos, o.radius, bounce);
+        if (!hasStatusTag(a, STATUS_TAGS.flying)) {
+          for (const o of obstacles) {
+            if (layersInteract(a, o)) resolveUnitVsCircle(a, o.pos, o.radius, bounce);
+          }
+          for (const w of walls) resolveUnitVsShape(a, w.shape, bounce);
         }
-        for (const w of walls) resolveUnitVsShape(a, w.shape, bounce);
         clampToBounds(a, bounds, bounce);
       }
     }

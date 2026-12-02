@@ -38,12 +38,44 @@ export interface AbilitySlot {
   readyAt: number;
 }
 
+/** An item a unit carries, in an inventory slot. */
+export interface ItemSlot {
+  itemId: string;
+  level: number;
+  /** World time when its active part is ready again. */
+  readyAt: number;
+  /** Uses left for consumables (null: not a consumable). */
+  charges: number | null;
+}
+
+/** Named numeric bonuses (see `World.mod`), e.g. `{ moveSpeedPct: 0.2, hookDamage: 10 }`. */
+export type Mods = Readonly<Record<string, number>>;
+
+/**
+ * Modifier keys the engine itself applies. Modes use any other keys for their own stats (an
+ * ability reads them with `world.mod(caster, key)`).
+ * - `moveSpeed`: flat walking speed bonus; `moveSpeedPct`: fraction on top (0.2 = +20%).
+ * - `sight`: extra vision radius (fog of war).
+ */
+export const MOD = {
+  moveSpeed: 'moveSpeed',
+  moveSpeedPct: 'moveSpeedPct',
+  sight: 'sight',
+} as const;
 /**
  * Status tags the engine itself understands. Modes can use other tags freely (clients get
  * every tag for rendering).
  * - `hidden`: enemies don't receive the unit in snapshots; allies see it faded.
+ * - `rooted`: can't walk (can still cast).
+ * - `stunned`: can't walk or cast.
+ * - `flying`: not pushed out of impassable terrain or obstacles (dragged by a hook, thrown).
  */
-export const STATUS_TAGS = { hidden: 'hidden' } as const;
+export const STATUS_TAGS = {
+  hidden: 'hidden',
+  rooted: 'rooted',
+  stunned: 'stunned',
+  flying: 'flying',
+} as const;
 
 /** Why a status ended. */
 export type StatusEndReason = 'expired' | 'removed' | 'death' | 'cast' | 'replaced';
@@ -72,6 +104,8 @@ export interface StatusEffect {
   breaksOnCast: boolean;
   /** 0xRRGGBB for the countdown bar clients draw under the unit (null: default color). */
   color: number | null;
+  /** Bonuses while it lasts (see `World.mod`), e.g. a slow: `{ moveSpeedPct: -0.3 }`. */
+  mods: Mods;
   hooks: StatusHooks;
 }
 
@@ -84,6 +118,8 @@ export interface StatusOptions {
   breaksOnCast?: boolean;
   /** Countdown bar color, usually the ability's color. */
   color?: number;
+  /** Bonuses while it lasts (see `World.mod`). */
+  mods?: Mods;
   hooks?: StatusHooks;
 }
 
@@ -108,6 +144,12 @@ export interface Unit extends EntityBase {
   frozen: boolean;
   /** Abilities by hotkey slot (0 = Q, 1 = W, ...). Empty slots are null. */
   abilities: (AbilitySlot | null)[];
+  /** Inventory by slot. Empty slots are null. */
+  items: (ItemSlot | null)[];
+  /** Permanent named bonuses (upgrades bought, level-ups...). See `World.mod`. */
+  bonuses: Record<string, number>;
+  /** Vision radius for its team when the world has fog of war. */
+  sight: number;
   /** attacker entity id → sim time of their last damage/knockback. Used for kill credit. */
   recentAttackers: Map<EntityId, AttackRecord>;
   /** Last sim time the unit stood on harmless terrain (hazard kill credit). */
@@ -137,8 +179,20 @@ export interface ObstacleOptions {
   renderKey?: string;
 }
 
-/** What happens to a projectile after it hits something. */
-export type HitResponse = 'destroy' | 'pass';
+/**
+ * What happens to a projectile after it hits something: it's destroyed, it carries on through,
+ * or (obstacles, walls and the map's edge only) it bounces off and carries on in the
+ * reflected direction. A `pass` handler that changes the projectile's velocity (stops it,
+ * turns it around) also ends this tick's move at the contact point.
+ */
+export type HitResponse = 'destroy' | 'pass' | 'bounce';
+
+/** Where a projectile touched an obstacle or wall, and the surface's outward normal there. */
+export interface Contact {
+  point: Vec2;
+  /** Unit vector pointing out of the surface (toward where the projectile came from). */
+  normal: Vec2;
+}
 
 /**
  * Composable projectile behavior. Every hook is optional; the defaults are "destroy on
@@ -147,8 +201,16 @@ export type HitResponse = 'destroy' | 'pass';
 export interface ProjectileHooks {
   onUpdate?(world: World, self: Projectile, dt: number): void;
   onHitUnit?(world: World, self: Projectile, unit: Unit): HitResponse;
-  /** `obstacle` is null when the projectile hit terrain that blocks projectiles. */
-  onHitObstacle?(world: World, self: Projectile, obstacle: Obstacle | null): HitResponse;
+  /**
+   * An obstacle, terrain that blocks projectiles, or the map's edge (`obstacle` is null for
+   * the last two). Return `bounce` to ricochet off it.
+   */
+  onHitObstacle?(
+    world: World,
+    self: Projectile,
+    obstacle: Obstacle | null,
+    contact: Contact,
+  ): HitResponse;
   onHitProjectile?(world: World, self: Projectile, other: Projectile): HitResponse;
   /** Lifetime ran out (not called when destroyed by a hit). */
   onExpire?(world: World, self: Projectile): void;
@@ -166,6 +228,13 @@ export interface Projectile extends EntityBase {
   hitIds: Set<EntityId>;
   /** Damage dealt to a breakable obstacle it hits (before `onHitObstacle`). */
   structureDamage: number;
+  /** How many times it has bounced off obstacles and walls. */
+  bounces: number;
+  /**
+   * Points clients draw a line through to the projectile (a hook's chain), or null. Owned by
+   * the projectile's hooks; the engine only sends it.
+   */
+  trail: Vec2[] | null;
   hooks: ProjectileHooks;
 }
 
@@ -186,6 +255,10 @@ export interface Zone extends EntityBase {
   abilityId: string | null;
   createdAt: number;
   expiresAt: number;
+  /** Vision radius it gives its team when the world has fog of war (a ward, a flare). */
+  sight: number;
+  /** Enemies never see it (an invisible ward). */
+  hidden: boolean;
   hooks: TimedHooks<Zone>;
 }
 
@@ -216,6 +289,21 @@ export function layersInteract(a: EntityBase, b: EntityBase): boolean {
   return (a.layers & b.collidesWith) !== 0 && (b.layers & a.collidesWith) !== 0;
 }
 
+/** Does any of the unit's statuses carry `tag`? */
+export function hasStatusTag(unit: Unit, tag: string): boolean {
+  return unit.statuses.some((s) => s.tags.includes(tag));
+}
+
+/** Can the unit walk right now (alive, not frozen, rooted or stunned)? */
+export function canWalk(unit: Unit): boolean {
+  return (
+    unit.alive &&
+    !unit.frozen &&
+    !hasStatusTag(unit, STATUS_TAGS.rooted) &&
+    !hasStatusTag(unit, STATUS_TAGS.stunned)
+  );
+}
+
 export interface UnitOptions {
   pos: Vec2;
   teamId: TeamId | null;
@@ -226,6 +314,8 @@ export interface UnitOptions {
   moveSpeed?: number;
   mass?: number;
   facing?: number;
+  /** Vision radius (fog of war). Default 600. */
+  sight?: number;
 }
 
 export function createUnit(id: EntityId, opts: UnitOptions): Unit {
@@ -252,6 +342,9 @@ export function createUnit(id: EntityId, opts: UnitOptions): Unit {
     facing: opts.facing ?? 0,
     frozen: false,
     abilities: [],
+    items: [],
+    bonuses: {},
+    sight: opts.sight ?? 600,
     recentAttackers: new Map(),
     lastSafeAt: 0,
     statuses: [],
@@ -282,6 +375,12 @@ export interface ZoneOptions {
   lifetime: number;
   renderKey: string;
   abilityId?: string | null;
+  /** Vision radius for the owner's team (fog of war). Default 0. */
+  sight?: number;
+  /** Enemies never see it. */
+  hidden?: boolean;
+  /** Defaults to the owner's team. */
+  teamId?: TeamId | null;
   hooks?: TimedHooks<Zone>;
 }
 

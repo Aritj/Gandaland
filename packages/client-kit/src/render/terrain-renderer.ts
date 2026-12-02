@@ -15,6 +15,26 @@ interface Blob {
   y: number;
   phase: number;
   speed: number;
+  /** Tint at the bright and dark ends of its pulse. */
+  tint: Tint;
+}
+
+interface Tint {
+  light: number;
+  dark: number;
+}
+
+const LAVA_TINT: Tint = { light: 0xfb923c, dark: 0x9a3412 };
+
+/** A shimmer tint from a terrain's `shimmer` color: that color, and a darker shade of it. */
+function tintFor(shimmer: string | undefined): Tint {
+  if (!shimmer) return LAVA_TINT;
+  const light = parseInt(shimmer.slice(1), 16);
+  const r = (light >> 16) & 0xff;
+  const g = (light >> 8) & 0xff;
+  const b = light & 0xff;
+  const dark = (Math.round(r * 0.45) << 16) | (Math.round(g * 0.45) << 8) | Math.round(b * 0.45);
+  return { light, dark };
 }
 
 interface Box {
@@ -92,7 +112,11 @@ export class TerrainRenderer {
     if (this.drawnVersion !== this.terrain.version) this.redraw();
     const bg = this.terrain.type(this.terrain.background);
     this.backgroundShimmer.visible = bg.emissive;
-    if (bg.emissive) this.animate(this.backgroundBlobs, time);
+    if (bg.emissive) {
+      const tint = tintFor(bg.shimmer);
+      for (const b of this.backgroundBlobs) b.tint = tint;
+      this.animate(this.backgroundBlobs, time);
+    }
     this.animate(this.regionBlobs, time);
   }
 
@@ -130,12 +154,20 @@ export class TerrainRenderer {
         const shimmer = new Container();
         shimmer.mask = mask;
         this.regionLayer.addChild(mask, shimmer);
-        this.addBlobs(this.regionBlobs, shimmer, { box: boundsOf(region.shape), area: BLOB_AREA });
+        this.addBlobs(this.regionBlobs, shimmer, {
+          box: boundsOf(region.shape),
+          area: BLOB_AREA,
+          tint: tintFor(t.shimmer),
+        });
       }
     }
   }
 
-  private addBlobs(into: Blob[], parent: Container, opts: { box: Box; area: number }): void {
+  private addBlobs(
+    into: Blob[],
+    parent: Container,
+    opts: { box: Box; area: number; tint?: Tint },
+  ): void {
     const { box } = opts;
     const w = box.maxX - box.minX;
     const h = box.maxY - box.minY;
@@ -150,6 +182,7 @@ export class TerrainRenderer {
         y: this.rng.range(box.minY, box.maxY),
         phase: this.rng.range(0, Math.PI * 2),
         speed: this.rng.range(0.4, 1.2),
+        tint: opts.tint ?? LAVA_TINT,
       });
     }
   }
@@ -162,7 +195,7 @@ export class TerrainRenderer {
         b.y + Math.cos(time * 0.25 + b.phase) * 8,
       );
       b.g.scale.set(0.8 + 0.3 * pulse);
-      b.g.tint = pulse > 0.5 ? 0xfb923c : 0x9a3412;
+      b.g.tint = pulse > 0.5 ? b.tint.light : b.tint.dark;
       b.g.alpha = 0.18 + 0.22 * pulse;
     }
   }

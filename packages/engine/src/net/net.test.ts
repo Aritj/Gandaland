@@ -51,7 +51,7 @@ describe('snapshots', () => {
     const u = w.spawnUnit({ pos: { x: 500.123456, y: 500 }, teamId: 'a', playerId: 'p1' });
     u.moveTarget = { x: 600, y: 650 };
     u.knockbackVel = { x: 12.3456, y: -7 };
-    const snaps = [...w.entities.values()].map(snapshotEntity);
+    const snaps = [...w.entities.values()].map((e) => snapshotEntity(e));
     const rebuilt = snaps.map((s) => entityFromSnapshot(s));
     const unit = rebuilt.find((e) => e.kind === 'unit');
     expect(unit).toMatchObject({

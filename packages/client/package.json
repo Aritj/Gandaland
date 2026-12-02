@@ -12,6 +12,7 @@
   "dependencies": {
     "@gandaland/client-kit": "workspace:*",
     "@gandaland/engine": "workspace:*",
+    "@gandaland/mode-hook-arena": "workspace:*",
     "@gandaland/mode-lava-arena": "workspace:*",
     "@gandaland/mode-sandbox": "workspace:*",
     "@preact/signals": "^2.11.4",

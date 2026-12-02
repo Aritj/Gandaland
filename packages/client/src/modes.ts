@@ -1,5 +1,6 @@
 import { ModeRegistry } from '@gandaland/engine';
 import type { ClientGameMode } from '@gandaland/client-kit';
+import { hookArenaClient } from '@gandaland/mode-hook-arena/client';
 import { lavaArenaClient } from '@gandaland/mode-lava-arena/client';
 import { sandboxClient } from '@gandaland/mode-sandbox/client';
 
@@ -9,5 +10,6 @@ import { sandboxClient } from '@gandaland/mode-sandbox/client';
  */
 export const CLIENT_MODES = new ModeRegistry<ClientGameMode<unknown>>([
   lavaArenaClient,
+  hookArenaClient,
   sandboxClient,
 ]);

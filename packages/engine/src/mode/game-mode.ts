@@ -1,4 +1,5 @@
 import type { AbilityRegistry } from '../abilities/ability.js';
+import type { ItemRegistry } from '../items/item.js';
 import type { PlayerId, TeamId } from '../core/ids.js';
 import type { BotBrain } from './bot.js';
 import { Registry } from '../core/registry.js';
@@ -73,6 +74,8 @@ export interface GameModeDefinition<S> {
   readonly settings: SettingsSpec<S>;
   /** Abilities this mode uses (the client needs them for the ability bar and tooltips). */
   readonly abilities?: AbilityRegistry;
+  /** Items this mode has (the client shows an item bar when there are any). */
+  readonly items?: ItemRegistry;
   /** The host can add computer players (the server entry must implement `createBot`). */
   readonly bots?: boolean;
   teamConfig(settings: S): TeamConfig;

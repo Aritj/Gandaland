@@ -58,8 +58,10 @@ export const terrainTypeSchema = z.object({
   /** Render hints. */
   color: color,
   outline: color.optional(),
-  /** Glowing, animated look (lava, magic). */
+  /** Glowing, animated look (lava, magic, water). */
   emissive: z.boolean().default(false),
+  /** Tint of the animated shimmer on emissive terrain (default: lava orange). */
+  shimmer: color.optional(),
 });
 
 export const regionSchema = z.object({

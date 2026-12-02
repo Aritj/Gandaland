@@ -19,12 +19,15 @@ import {
   sub,
   CALLOUT_TEXT,
   type AbilityDefinition,
+  type AbilitySlotSnapshot,
   type Callout,
   type CastTarget,
   type Command,
   type Entity,
   type EntityId,
   type GameEventSnapshot,
+  type ItemDefinition,
+  type ItemSlotSnapshot,
   type Obstacle,
   type ObstacleSnapshot,
   type PlayerId,
@@ -44,6 +47,7 @@ import {
   EffectRegistry,
   EntityLayer,
   FloatingTextLayer,
+  FogLayer,
   RenderRegistry,
   TerrainRenderer,
   easeOut,
@@ -55,12 +59,36 @@ import {
   type RenderContext,
 } from '@gandaland/client-kit';
 import type { ServerConnection } from '../net/connection.js';
-import { abilityKeys, keyLabel, onControlsChanged, quickCast, setQuickCast } from './controls.js';
+import {
+  abilityKeys,
+  itemKeys,
+  keyLabel,
+  onControlsChanged,
+  quickCast,
+  setQuickCast,
+} from './controls.js';
 import { KillAnnouncer } from './kill-announcer.js';
 import { edgeIndicator } from './offscreen.js';
 import { SoundBoard, type EffectSound } from './sound.js';
 
 const NO_PREVIOUS = new Map<EntityId, Vec2>();
+
+/** An ability slot or an inventory slot. */
+interface SlotRef {
+  bar: 'ability' | 'item';
+  slot: number;
+}
+
+/** Something castable: an ability, or an item (whose active part may be missing). */
+type Castable = AbilityDefinition | ItemDefinition;
+
+const sameSlot = (a: SlotRef | null, b: SlotRef | null): boolean =>
+  !!a && !!b && a.bar === b.bar && a.slot === b.slot;
+
+/** A castable's range at a level (abilities and items both keep it in their stats). */
+function rangeAt(def: Castable, level: number): number | undefined {
+  return statsAt(def as { levels: readonly { range?: number }[] }, level).range;
+}
 /** Screen pixels kept free at the top for the mode's top bar. */
 const TOP_INSET = 52;
 /** The help panel folds itself away after this long. */
@@ -87,8 +115,9 @@ export class OnlineGame {
   private teams: Teams;
   private teamDefs: TeamDef[];
   private readonly players = new Map<PlayerId, PlayerInfo>();
-  /** Spell hotkeys (rebindable in the Controls dialog, even mid-match). */
+  /** Spell and item hotkeys (rebindable in the Controls dialog, even mid-match). */
   private keys = abilityKeys();
+  private itemKeys = itemKeys();
 
   private seq = 0;
   private readonly commands: Command[] = [];
@@ -101,16 +130,17 @@ export class OnlineGame {
   private rtt = 0;
   private snapshotTimes: number[] = [];
   private mouseScreen: Vec2 = { x: 0, y: 0 };
-  /** Ability slot being aimed (waiting for left-click), if any. */
-  private aiming: number | null = null;
-  /** When each slot's last cast was sent (ms, performance.now). */
-  private readonly castSentAt = new Map<number, number>();
+  /** Ability or item slot being aimed (waiting for left-click), if any. */
+  private aiming: SlotRef | null = null;
+  /** When each slot's last cast was sent (ms, performance.now), by "bar:slot". */
+  private readonly castSentAt = new Map<string, number>();
 
   private readonly worldLayer = new Container();
   private readonly camera = new Camera(this.worldLayer);
   private readonly terrainView: TerrainRenderer;
   private readonly entities: EntityLayer;
   private readonly effects: EffectLayer;
+  private readonly fog: FogLayer;
   private readonly floatingText = new FloatingTextLayer();
   /** Lava (hazard) damage per unit, shown in chunks instead of every tick. */
   private readonly hazardDamage = new Map<EntityId, number>();
@@ -131,6 +161,8 @@ export class OnlineGame {
   private readonly toggleHelp: () => void;
   private readonly endButton: HTMLButtonElement;
   private readonly abilityBar: AbilityBar;
+  /** Only in modes with items. */
+  private readonly itemBar: AbilityBar | null;
   private readonly debug: DebugOverlay;
   private readonly modeHud: ModeHud | null;
   private readonly cleanups: (() => void)[] = [];
@@ -226,10 +258,12 @@ export class OnlineGame {
     );
     this.entities = new EntityLayer(registry);
     this.effects = new EffectLayer(effectRegistry);
+    this.fog = new FogLayer(map.size.width, map.size.height);
     this.worldLayer.addChild(
       this.terrainView.root,
       this.markers,
       this.entities.root,
+      this.fog.root,
       this.effects.root,
       this.floatingText.root,
     );
@@ -253,7 +287,7 @@ export class OnlineGame {
       <div class="hud-menu"><button class="end">End match</button><button class="leave">Leave</button></div>
       <div class="hud-bottom">
         <div class="hud-hp"><div class="lag"></div><div class="fill"></div><span class="hud-hp-label"></span></div>
-        <div class="hud-abilities"></div>
+        <div class="hud-bars"><div class="hud-abilities"></div><div class="hud-items"></div></div>
       </div>`;
     host.appendChild(this.hud);
     this.q('.title').textContent = `${mode.name}: ${map.name}`;
@@ -300,13 +334,25 @@ export class OnlineGame {
       this.q('.hud-abilities'),
       this.keys.map(keyLabel),
       mode.abilities,
-      (slot) => this.activateSlot(slot),
+      (slot) => this.activate({ bar: 'ability', slot }),
     );
+    this.itemBar =
+      mode.items && mode.items.list().length > 0
+        ? new AbilityBar(
+            this.q('.hud-items'),
+            this.itemKeys.map(keyLabel),
+            mode.items,
+            (slot) => this.activate({ bar: 'item', slot }),
+            'ability-bar item-bar',
+          )
+        : null;
     this.debug = new DebugOverlay(this.hud);
     this.cleanups.push(
       onControlsChanged(() => {
         this.keys = abilityKeys();
+        this.itemKeys = itemKeys();
         this.abilityBar.setKeys(this.keys.map(keyLabel));
+        this.itemBar?.setKeys(this.itemKeys.map(keyLabel));
         qc.checked = quickCast();
         this.aiming = null;
         this.renderHints();
@@ -347,6 +393,8 @@ export class OnlineGame {
         localUnit: () => this.localUnit(),
         abilities: () => this.latest?.abilities ?? [],
         abilityKeys: () => this.keys.map(keyLabel),
+        items: () => this.latest?.items ?? [],
+        itemKeys: () => this.itemKeys.map(keyLabel),
       }) ?? null;
 
     app.ticker.add(this.onTick);
@@ -359,6 +407,7 @@ export class OnlineGame {
     this.announcer.destroy();
     this.sounds.destroy();
     this.abilityBar.destroy();
+    this.itemBar?.destroy();
     this.app.canvas.style.cursor = '';
     this.app.stage.removeChild(this.worldLayer);
     this.worldLayer.destroy({ children: true });
@@ -394,7 +443,12 @@ export class OnlineGame {
     const key = e.key.toLowerCase();
     const slot = this.keys.indexOf(key);
     if (slot >= 0) {
-      this.activateSlot(slot);
+      this.activate({ bar: 'ability', slot });
+      return;
+    }
+    const itemSlot = this.itemBar ? this.itemKeys.indexOf(key) : -1;
+    if (itemSlot >= 0) {
+      this.activate({ bar: 'item', slot: itemSlot });
       return;
     }
     if (key === 'escape') this.aiming = null;
@@ -405,48 +459,56 @@ export class OnlineGame {
     }
   }
 
-  private abilityIn(slot: number): AbilityDefinition | undefined {
-    const s = this.latest?.abilities[slot];
-    return s ? this.mode.abilities?.get(s.id) : undefined;
+  /** A slot's state from the latest snapshot. */
+  private slotState(ref: SlotRef): AbilitySlotSnapshot | ItemSlotSnapshot | null {
+    const list = ref.bar === 'ability' ? this.latest?.abilities : this.latest?.items;
+    return list?.[ref.slot] ?? null;
   }
 
-  /** Key press (or click on the ability bar). */
-  private activateSlot(slot: number): void {
-    const def = this.abilityIn(slot);
-    if (!def) return;
-    if (this.cooldownLeft(slot) > 0) {
+  /** What's in a slot. */
+  private castableIn(ref: SlotRef): Castable | undefined {
+    const s = this.slotState(ref);
+    if (!s) return undefined;
+    return ref.bar === 'ability' ? this.mode.abilities?.get(s.id) : this.mode.items?.get(s.id);
+  }
+
+  /** Key press (or click on the ability or item bar). */
+  private activate(ref: SlotRef): void {
+    const def = this.castableIn(ref);
+    if (!def || def.targeting === undefined) return; // empty, or a passive item
+    if (this.cooldownLeft(ref) > 0) {
       // Not ready: say so, and don't start aiming a spell that can't be cast.
       this.sounds.effect('denied');
-      this.abilityBar.deny(slot);
+      (ref.bar === 'ability' ? this.abilityBar : this.itemBar)?.deny(ref.slot);
       return;
     }
     if (def.targeting === 'self' || quickCast()) {
       // Quick cast on a click-a-player spell with nobody under the cursor: aim instead.
-      const cast = this.castAt(slot);
-      this.aiming = !cast && def.targeting === 'unit' ? slot : null;
+      const cast = this.castAt(ref);
+      this.aiming = !cast && def.targeting === 'unit' ? ref : null;
     } else {
-      this.aiming = this.aiming === slot ? null : slot;
+      this.aiming = sameSlot(this.aiming, ref) ? null : ref;
     }
   }
 
   /**
-   * Seconds until a slot's spell is ready, by the latest snapshot (as the ability bar shows).
-   * A spell cast a moment ago counts as not ready until the server's answer can be here (one
-   * round trip), so a quick second press doesn't start aiming a spell that is about to cool.
+   * Seconds until a slot is ready, by the latest snapshot (as the bars show). Something cast
+   * a moment ago counts as not ready until the server's answer can be here (one round trip),
+   * so a quick second press doesn't start aiming something that is about to cool down.
    */
-  private cooldownLeft(slot: number): number {
+  private cooldownLeft(ref: SlotRef): number {
     const now = performance.now();
-    const s = this.latest?.abilities[slot];
+    const s = this.slotState(ref);
     const left = s ? s.cd - (now - this.latestAt) / 1000 : 0;
-    const sentAt = this.castSentAt.get(slot);
+    const sentAt = this.castSentAt.get(`${ref.bar}:${ref.slot}`);
     const answerDue = sentAt !== undefined ? sentAt + Math.min(500, this.rtt + 100) : 0;
     return left > 0 ? left : now < answerDue ? (answerDue - now) / 1000 : 0;
   }
 
-  /** Send a cast at the cursor. Returns false if there was nothing to cast at (no target). */
-  private castAt(slot: number): boolean {
-    const def = this.abilityIn(slot);
-    if (!def) return false;
+  /** Send a cast (or item use) at the cursor. False if there was nothing to cast at. */
+  private castAt(ref: SlotRef): boolean {
+    const def = this.castableIn(ref);
+    if (!def?.targeting) return false;
     const p = this.mouseWorld();
     let target: CastTarget;
     if (def.targeting === 'self') target = { kind: 'self' };
@@ -455,8 +517,9 @@ export class OnlineGame {
       if (!picked) return false;
       target = { kind: isUnit(picked) ? 'unit' : 'obstacle', id: picked.id };
     } else target = { kind: 'point', x: p.x, y: p.y };
-    this.commands.push({ type: 'cast', slot, target });
-    this.castSentAt.set(slot, performance.now());
+    const type = ref.bar === 'ability' ? 'cast' : 'use';
+    this.commands.push({ type, slot: ref.slot, target });
+    this.castSentAt.set(`${ref.bar}:${ref.slot}`, performance.now());
     // Immediate local feedback; the actual effect is server-confirmed.
     const me = this.predictor.state;
     if (me?.alive) {
@@ -560,17 +623,23 @@ export class OnlineGame {
     ev: Extract<GameEventSnapshot, { type: 'death' }>,
     s: SnapshotMessage,
   ): void {
-    const who = (id: EntityId | null): { name: string; color: string } | null => {
+    // Units in the fog aren't in the snapshot: the event names the players involved.
+    const who = (
+      id: EntityId | null,
+      playerId: PlayerId | null | undefined,
+    ): { name: string; color: string } | null => {
       const e = s.entities.find((x) => x.id === id);
-      if (!e || e.kind !== 'unit') return null;
-      const player = e.player ? this.players.get(e.player) : undefined;
-      const team = e.team ? this.teams.get(e.team) : undefined;
+      const unit = e?.kind === 'unit' ? e : null;
+      const player = this.players.get(playerId ?? unit?.player ?? '');
+      if (!unit && !player) return null;
+      const teamId = player?.teamId ?? unit?.team;
+      const team = teamId ? this.teams.get(teamId) : undefined;
       const color = player?.color ?? team?.color ?? 0xd6d3d1;
       return { name: player?.name ?? 'Dummy', color: `#${color.toString(16).padStart(6, '0')}` };
     };
-    const victim = who(ev.unitId);
+    const victim = who(ev.unitId, ev.victimPlayerId);
     if (!victim) return;
-    const killer = ev.killerId !== null ? who(ev.killerId) : null;
+    const killer = ev.killerId !== null ? who(ev.killerId, ev.killerPlayerId) : null;
     // The spell: what finished them, or (for a hazard death) what the killer last hit them with.
     const spellCause = ev.cause.startsWith('ability:') ? ev.cause : ev.killerCause;
     const spellDef = spellCause?.startsWith('ability:')
@@ -601,19 +670,26 @@ export class OnlineGame {
   /** A sound for an effect event, quieter the farther it is from your wizard. */
   private effectSound(kind: string, pos: Vec2, radius = 0): void {
     const sound: EffectSound | null =
-      kind === 'meteor'
+      kind === 'meteor' || kind === 'headshot' || kind === 'dynamite'
         ? 'big-boom'
         : kind === 'shockwave'
           ? radius > 150
             ? 'big-boom'
             : 'boom'
-          : kind === 'explosion' || kind === 'impact' || kind === 'orb-burst'
+          : kind === 'explosion' ||
+              kind === 'impact' ||
+              kind === 'orb-burst' ||
+              kind === 'hook-catch'
             ? 'boom'
-            : kind === 'lightning'
+            : kind === 'lightning' || kind === 'thunder'
               ? 'zap'
-              : kind === 'blink' || kind === 'swap' || kind === 'vanish'
+              : kind === 'blink' ||
+                  kind === 'swap' ||
+                  kind === 'vanish' ||
+                  kind === 'rune-taken' ||
+                  kind === 'grapple'
                 ? 'whoosh'
-                : kind === 'obstacle-break'
+                : kind === 'obstacle-break' || kind === 'hook-clang'
                   ? 'crumble'
                   : kind === 'unit-death'
                     ? 'death'
@@ -693,6 +769,7 @@ export class OnlineGame {
     };
     this.terrainView.update(this.elapsed);
     this.entities.sync(visible, NO_PREVIOUS, 1, ctx);
+    this.fog.update(this.latest?.vision);
     this.effects.update(dt, ctx);
     this.floatingText.update(dt);
     this.drawMarkers(dt, me);
@@ -748,11 +825,11 @@ export class OnlineGame {
     const g = this.markers.clear();
 
     // Aim indicator: range circle + line to the (range-clamped) cursor.
-    const aimed = this.aiming !== null ? this.abilityIn(this.aiming) : undefined;
-    const slot = this.aiming !== null ? this.latest?.abilities[this.aiming] : null;
+    const aimed = this.aiming !== null ? this.castableIn(this.aiming) : undefined;
+    const slot = this.aiming !== null ? this.slotState(this.aiming) : null;
     if (aimed && slot && me?.alive && aimed.targeting === 'unit') {
       // Click-a-player spells: range circle, and a ring on whoever (or whatever) you'd hit.
-      const range = statsAt(aimed, slot.level).range;
+      const range = rangeAt(aimed, slot.level);
       if (range !== undefined) {
         g.circle(me.pos.x, me.pos.y, range).stroke({ width: 2, color: aimed.color, alpha: 0.35 });
       }
@@ -771,7 +848,7 @@ export class OnlineGame {
         g.circle(target.pos.x, target.pos.y, target.radius + 9).stroke({ width: 3, color });
       }
     } else if (aimed && slot && me?.alive) {
-      const range = statsAt(aimed, slot.level).range;
+      const range = rangeAt(aimed, slot.level);
       const mouse = this.mouseWorld();
       let tip = mouse;
       if (range !== undefined) {
@@ -865,11 +942,11 @@ export class OnlineGame {
     // Red screen edges when low on health.
     this.vignette.style.opacity = alive && frac < 0.35 ? String(1 - frac / 0.35) : '0';
     this.endButton.hidden = !this.opts.isHost();
-    this.abilityBar.update(
-      this.latest?.abilities ?? [],
-      (performance.now() - this.latestAt) / 1000,
-      this.aiming,
-    );
+    const age = (performance.now() - this.latestAt) / 1000;
+    const aimingIn = (bar: SlotRef['bar']): number | null =>
+      this.aiming?.bar === bar ? this.aiming.slot : null;
+    this.abilityBar.update(this.latest?.abilities ?? [], age, aimingIn('ability'));
+    this.itemBar?.update(this.latest?.items ?? [], age, aimingIn('item'));
 
     const kb = unit ? Math.hypot(unit.knockbackVel.x, unit.knockbackVel.y) : 0;
     this.debug.set('fps', this.app.ticker.FPS);
@@ -894,6 +971,9 @@ export class OnlineGame {
     const hints: ControlHint[] = [
       { keys: ['Right-click'], text: 'move' },
       { keys: [keys.join(' ')], text: 'aim spell, then left-click' },
+      ...(this.itemBar
+        ? [{ keys: [this.itemKeys.map(keyLabel).join(' ')], text: 'use item' }]
+        : []),
       { keys: ['Esc'], text: 'cancel aim' },
       { keys: ['S'], text: 'stop' },
       { keys: ['H'], text: 'hide this help' },

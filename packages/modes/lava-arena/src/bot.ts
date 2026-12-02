@@ -241,11 +241,12 @@ export class LavaBot implements BotBrain {
 
   // ---- perception ---------------------------------------------------------------------------
 
-  /** Record what it can see this tick (never invisible enemies). */
+  /** Record what it can see this tick (never invisible enemies, nor any in the fog). */
   private observe(world: World, me: Unit): void {
     const enemies: SeenUnit[] = [];
     for (const u of world.units()) {
-      if (!u.alive || u === me || !world.isEnemy(me, u) || world.isHidden(u)) continue;
+      if (!u.alive || u === me || !world.isEnemy(me, u)) continue;
+      if (!world.vision.canSee(me.teamId, u)) continue;
       enemies.push({
         id: u.id,
         pos: { ...u.pos },

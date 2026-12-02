@@ -8,6 +8,7 @@ import type {
   AbilitySlotSnapshot,
   EntitySnapshot,
   GameEventSnapshot,
+  ItemSlotSnapshot,
   TerrainSnapshot,
 } from './snapshot.js';
 
@@ -15,7 +16,7 @@ import type {
  * The one core protocol. Mode-specific messages travel inside the `modeMessage` envelope, so
  * modes never need to change this file. Bump PROTOCOL_VERSION on breaking changes.
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export const NET_LIMITS = {
   maxMessageBytes: 4096,
@@ -51,6 +52,12 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('stop') }),
   z.object({
     type: z.literal('cast'),
+    slot: z.number().int().min(0).max(7),
+    target: castTargetSchema,
+  }),
+  /** Use the active item in an inventory slot. */
+  z.object({
+    type: z.literal('use'),
     slot: z.number().int().min(0).max(7),
     target: castTargetSchema,
   }),
@@ -249,7 +256,11 @@ export interface SnapshotMessage {
   you: EntityId | null;
   /** That unit's ability slots and cooldowns (for the ability bar). */
   abilities: (AbilitySlotSnapshot | null)[];
+  /** That unit's inventory (for the item bar). */
+  items: (ItemSlotSnapshot | null)[];
   entities: EntitySnapshot[];
+  /** With fog of war: your team's vision circles as `[x, y, radius]`, for drawing the fog. */
+  vision?: [number, number, number][];
   /** Present only when the terrain changed since the last snapshot sent to this player. */
   terrain?: TerrainSnapshot;
   events: GameEventSnapshot[];

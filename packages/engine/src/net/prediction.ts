@@ -119,6 +119,12 @@ export class LocalPredictor {
     const unit = this.unit;
     if (!unit) return;
     applyUnitSnapshot(unit, server);
+    // Snapshot statuses are timed relative to the server's "now", which is `ack` here: move
+    // them onto this world's clock, so a root or stun ends on time during the replay.
+    for (const s of unit.statuses) {
+      s.appliedAt += this.world.time;
+      s.expiresAt += this.world.time;
+    }
     this.history.clear();
     // Later snapshots may repeat the same ack (no new input processed yet); they must compare
     // against this state rather than count as a misprediction.
@@ -139,7 +145,8 @@ export class LocalPredictor {
     if (!unit) return;
     if (cmd?.type === 'move') this.world.commandMove(unit, { x: cmd.x, y: cmd.y });
     else if (cmd?.type === 'stop') this.world.commandStop(unit);
-    // Casts are server-confirmed; nothing to predict here (yet).
+    // Casts are server-confirmed; nothing to predict here (yet). Statuses from the server
+    // (roots, stuns, flying) apply to the replay; their effects come from the server.
     this.world.step(this.dt);
     this.history.set(seq, this.capture(unit));
   }

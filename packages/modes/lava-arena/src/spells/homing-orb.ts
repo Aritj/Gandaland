@@ -73,7 +73,8 @@ export const homingOrb = defineAbility<HomingOrbStats>({
           let best: Unit | null = null;
           let bestDist = s.seek;
           for (const u of w.units()) {
-            if (!u.alive || u.id === self.ownerId || !w.isEnemy(self, u) || w.isHidden(u)) continue;
+            if (!u.alive || u.id === self.ownerId || !w.isEnemy(self, u)) continue;
+            if (!w.vision.canSee(self.teamId, u)) continue; // invisible (or in the fog)
             const d = distance(u.pos, self.pos);
             if (d < bestDist) [best, bestDist] = [u, d];
           }

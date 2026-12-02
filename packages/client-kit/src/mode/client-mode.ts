@@ -1,6 +1,7 @@
 import type {
   AbilitySlotSnapshot,
   GameModeDefinition,
+  ItemSlotSnapshot,
   PlayerId,
   PlayerInfo,
   TeamDef,
@@ -26,6 +27,10 @@ export interface ClientModeContext {
   abilities(): readonly (AbilitySlotSnapshot | null)[];
   /** Hotkey label per ability slot, e.g. ["Q", "W", ...] (players can rebind them). */
   abilityKeys(): readonly string[];
+  /** The local player's inventory from the latest snapshot (index = slot). */
+  items(): readonly (ItemSlotSnapshot | null)[];
+  /** Hotkey label per inventory slot, e.g. ["1", "2", ...]. */
+  itemKeys(): readonly string[];
 }
 
 /** A running mode HUD. Created by `attach`, destroyed when the match view closes. */

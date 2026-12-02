@@ -13,6 +13,7 @@
     "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.3.7",
     "@gandaland/engine": "workspace:*",
+    "@gandaland/mode-hook-arena": "workspace:*",
     "@gandaland/mode-lava-arena": "workspace:*",
     "@gandaland/mode-sandbox": "workspace:*",
     "bcryptjs": "^3.0.3",

@@ -1,4 +1,5 @@
 import { ModeRegistry, type ServerGameMode } from '@gandaland/engine';
+import { hookArenaServer } from '@gandaland/mode-hook-arena/server';
 import { lavaArenaServer } from '@gandaland/mode-lava-arena/server';
 import { sandboxServer } from '@gandaland/mode-sandbox/server';
 
@@ -9,5 +10,6 @@ import { sandboxServer } from '@gandaland/mode-sandbox/server';
  */
 export const SERVER_MODES = new ModeRegistry<ServerGameMode<unknown>>([
   lavaArenaServer,
+  hookArenaServer,
   sandboxServer,
 ]);

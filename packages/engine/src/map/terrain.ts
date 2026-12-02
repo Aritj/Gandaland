@@ -1,5 +1,5 @@
-import type { Vec2 } from '../math/vec2.js';
-import { cloneShape, containsPoint } from './geometry.js';
+import { scale, type Vec2 } from '../math/vec2.js';
+import { cloneShape, containsPoint, signedDistance } from './geometry.js';
 import type { MapDefinition, Shape, TerrainType } from './map-schema.js';
 
 export interface RuntimeRegion {
@@ -47,6 +47,30 @@ export class Terrain {
       if (containsPoint(r.shape, p)) return { id: r.terrain, type: this.type(r.terrain) };
     }
     return { id: this.background, type: this.type(this.background) };
+  }
+
+  /** The topmost region containing a point, or null for the background. */
+  regionAt(p: Vec2): RuntimeRegion | null {
+    for (let i = this.regions.length - 1; i >= 0; i--) {
+      const r = this.regions[i] as RuntimeRegion;
+      if (containsPoint(r.shape, p)) return r;
+    }
+    return null;
+  }
+
+  /**
+   * The outward normal of the wall between `outside` (open) and `inside` (in terrain that
+   * blocks projectiles): of the blocking region itself, or, when the blocking terrain is the
+   * background, of the open region being left. Null if neither is a region.
+   */
+  wallNormal(outside: Vec2, inside: Vec2): Vec2 | null {
+    const wall = this.regionAt(inside);
+    if (wall && this.type(wall.terrain).blocksProjectiles) {
+      return signedDistance(wall.shape, inside).normal;
+    }
+    const open = this.regionAt(outside);
+    if (open) return scale(signedDistance(open.shape, inside).normal, -1);
+    return null;
   }
 
   region(id: string): RuntimeRegion | undefined {
