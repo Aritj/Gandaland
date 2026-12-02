@@ -16,7 +16,7 @@ import type {
  * The one core protocol. Mode-specific messages travel inside the `modeMessage` envelope, so
  * modes never need to change this file. Bump PROTOCOL_VERSION on breaking changes.
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 export const NET_LIMITS = {
   maxMessageBytes: 4096,
@@ -124,7 +124,10 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     teamId: z.string().max(32).nullable(),
   }),
   z.object({ type: z.literal('lobby.arrangeTeams'), how: z.enum(['shuffle', 'balance']) }),
+  /** Also answers a ready check: ready = accept, not ready = decline. */
   z.object({ type: z.literal('lobby.setReady'), ready: z.boolean() }),
+  /** Host only: ask everyone whether they're ready (see `LobbyInfo.readyCheck`). */
+  z.object({ type: z.literal('lobby.readyCheck') }),
   z.object({ type: z.literal('lobby.setColor'), color: z.number().int().min(0).max(0xffffff) }),
   z.object({ type: z.literal('lobby.kick'), playerId: z.string().max(64) }),
   /** Host only, in modes with `bots`; remove a bot with `lobby.kick`. */
@@ -186,7 +189,8 @@ export type ErrorCode =
   | 'invalid_settings'
   | 'invalid_team'
   | 'invalid_color'
-  | 'cannot_start';
+  | 'cannot_start'
+  | 'ready_check_running';
 
 export interface LobbySummary {
   id: string;
@@ -212,6 +216,25 @@ export interface LobbyMemberInfo {
   away: boolean;
   /** A computer player. */
   bot: boolean;
+  /** Their answer to the current or last ready check (null: they weren't asked). */
+  readyCheck: ReadyCheckAnswer | null;
+}
+
+/**
+ * An answer to the host's ready check. Answering sets the member's `ready` (accept = ready),
+ * and changing `ready` later changes the answer. Anyone who hasn't answered when it runs out
+ * is counted as declined.
+ */
+export type ReadyCheckAnswer = 'pending' | 'accepted' | 'declined';
+
+/** How long everyone has to answer a ready check. */
+export const READY_CHECK_MS = 30_000;
+
+export interface ReadyCheckInfo {
+  /** The host who started it. */
+  startedBy: PlayerId;
+  /** Milliseconds left to answer when this state was sent (0: it's over; answers stay). */
+  msLeft: number;
 }
 
 export interface LobbyTeamInfo extends TeamDef {
@@ -234,6 +257,8 @@ export interface LobbyInfo {
   inMatch: boolean;
   /** Why the host can't start yet (null = ready to start). */
   startProblem: string | null;
+  /** The current or last ready check (cleared when a match starts or the settings change). */
+  readyCheck: ReadyCheckInfo | null;
 }
 
 export type ChatChannel = 'all' | 'team' | 'system';

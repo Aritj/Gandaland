@@ -42,6 +42,7 @@ const fields = {
   }),
   friendlyFire: field.select({
     label: 'Friendly fire',
+    help: 'What your spells do to teammates. Off: nothing. Knockback only: they push them but deal no damage. Full: they hurt them too.',
     default: 'full',
     options: [
       { value: 'off', label: 'Off' },

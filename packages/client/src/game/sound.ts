@@ -8,7 +8,16 @@ const EXTENSIONS = ['wav', 'mp3', 'ogg'];
 const ANNOUNCER_GAP = 0.15;
 
 export type EffectSound =
-  'cast' | 'boom' | 'big-boom' | 'zap' | 'whoosh' | 'crumble' | 'death' | 'hurt' | 'denied';
+  | 'cast'
+  | 'boom'
+  | 'big-boom'
+  | 'zap'
+  | 'whoosh'
+  | 'crumble'
+  | 'death'
+  | 'hurt'
+  | 'denied'
+  | 'ready-check';
 
 /**
  * Game audio. Announcer callouts come from the local sound pack (missing files are silently
@@ -59,6 +68,17 @@ export class SoundBoard {
     }
   }
 
+  /**
+   * The ready-check chime. Unlike `effect`, it first wakes the audio up if it's asleep (the
+   * lobby may not have had a click since this board was made); browsers allow that once the
+   * page has had any click or key press.
+   */
+  async chime(): Promise<void> {
+    const ctx = this.context();
+    if (ctx && ctx.state !== 'running') await ctx.resume().catch(() => undefined);
+    this.effect('ready-check');
+  }
+
   /** A synthesized effect; `loudness` (0..1) lets far-away things be quieter. */
   effect(kind: EffectSound, loudness = 1): void {
     const volume = soundVolume('effects') * loudness;
@@ -100,6 +120,12 @@ export class SoundBoard {
         // Two short, flat buzzes: "not ready".
         this.sweep(ctx, out, t, 'square', 190, 170, 0.07, volume * 0.14);
         this.sweep(ctx, out, t + 0.1, 'square', 190, 170, 0.07, volume * 0.14);
+        break;
+      case 'ready-check':
+        // Three rising notes (C, E, G): "get ready".
+        [523, 659, 784].forEach((hz, i) => {
+          this.sweep(ctx, out, t + i * 0.13, 'triangle', hz, hz, 0.28, volume * 0.45);
+        });
         break;
     }
   }

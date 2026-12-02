@@ -7,7 +7,7 @@ password-protected lobby, pick a game mode and its settings (FFA or teams), and 
 Two modes so far:
 
 - **Lava Arena**: wizards on a shrinking platform surrounded by lava. Knock your enemies into
-  the lava and be the last one standing.
+  the lava and be the last one standing. Optional fog of war.
 - **Hook Arena**: two teams on opposite banks of a river nobody can cross on foot. Throw chained
   hooks that bounce off the rocks, drag enemies across, and be the first team to the kill goal.
   Hook upgrades, items, runes drifting down the river, wards and fog of war.

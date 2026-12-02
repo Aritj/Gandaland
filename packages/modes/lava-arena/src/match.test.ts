@@ -65,6 +65,26 @@ describe('LavaArenaMatch', () => {
     u.abilities.map((s) => s && `${s.abilityId}:${s.level}`);
   const STARTER = ['fireball:1', 'blink:1', 'shockwave:1'];
 
+  it('fog of war: off by default; on, each wizard sees around itself until its team is out', () => {
+    expect(setup().match.world.config.fogOfWar).toBe(false);
+    const m = setup({ fogOfWar: true });
+    const { world } = m.match;
+    expect(world.config.fogOfWar).toBe(true);
+    expect(m.a.sight).toBe(LAVA_ARENA_CONFIG.wizard.sight);
+    m.run(COUNTDOWN);
+    world.teleport(m.a, { x: 500, y: 800 });
+    world.teleport(m.b, { x: 500 + LAVA_ARENA_CONFIG.wizard.sight + 100, y: 800 });
+    world.vision.invalidate();
+    expect(world.vision.canSee(m.a.teamId, m.b)).toBe(false);
+    world.teleport(m.b, { x: 500 + LAVA_ARENA_CONFIG.wizard.sight - 100, y: 800 });
+    world.vision.invalidate();
+    expect(world.vision.canSee(m.a.teamId, m.b)).toBe(true);
+    expect(m.match.seesEverything('a')).toBe(false);
+    world.kill(m.a, 'hazard:lava');
+    expect(m.match.seesEverything('a')).toBe(true); // out of the round: watches the rest
+    expect(m.match.seesEverything('b')).toBe(false);
+  });
+
   it('starts with a frozen countdown, then a round with the starting spells and no gold', () => {
     const m = setup();
     expect(m.state()).toMatchObject({ phase: 'countdown', round: 1, rounds: 2 });

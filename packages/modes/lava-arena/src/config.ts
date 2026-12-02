@@ -3,7 +3,16 @@
  * level). Lobby settings override parts of it via `configForSettings`.
  */
 export interface LavaArenaConfig {
-  wizard: { maxHp: number; moveSpeed: number; radius: number; mass: number };
+  wizard: {
+    maxHp: number;
+    moveSpeed: number;
+    radius: number;
+    mass: number;
+    /** Vision radius under fog of war. */
+    sight: number;
+  };
+  /** Each team sees only what's near its own wizards (a lobby toggle). */
+  fogOfWar: boolean;
   lava: {
     /** Terrain id in the map that counts as lava. */
     terrainId: string;
@@ -65,7 +74,8 @@ export interface LavaArenaConfig {
 }
 
 export const LAVA_ARENA_CONFIG: LavaArenaConfig = {
-  wizard: { maxHp: 100, moveSpeed: 230, radius: 20, mass: 1 },
+  wizard: { maxHp: 100, moveSpeed: 230, radius: 20, mass: 1, sight: 500 },
+  fogOfWar: false,
   lava: { terrainId: 'lava', damagePerSecond: 14 },
   platform: {
     regionId: 'platform',

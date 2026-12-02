@@ -87,7 +87,8 @@ client's `OnlineGame`.
   `client/src/modes.ts`.
 - **Settings** (`engine/src/mode/settings.ts`): `defineSettings({ field: field.int(...) })` gives
   the Zod schema (server validation with defaults), the settings type, and the field metadata
-  the lobby UI renders its form from, including `visibleIf` and cross-field `validate`.
+  the lobby UI renders its form from, including `visibleIf` and cross-field `validate`. A
+  field's `help` shows as an "i" next to it that explains the setting.
 - **Lobbies** (`server/src/lobby/`): `LobbyManager` handles create and join (bcrypt-hashed
   passwords, never sent to clients), max lobbies, and pushing the lobby list to players on the
   landing page. `Lobby` handles members, host rules (settings, kick, move, shuffle/balance,
@@ -199,14 +200,16 @@ maxSlots)` says what buying an ability would do: buy into the first free slot, u
   points inside the viewer's fog are dropped.
 - **Client**: snapshots carry the team's `vision` circles, and `FogLayer` (client-kit) darkens
   everything outside them with a soft edge.
+- **Spectating**: players without a unit see everything. A match controller can also let a
+  player with a unit see everything (`MatchController.seesEverything`): Lava Arena has no
+  respawns within a round, so once a team is out of the round it watches the rest unfogged.
+- **In the modes**: Hook Arena has fog on by default. Lava Arena has it as a lobby toggle (off
+  by default; `LavaArenaConfig.fogOfWar`, wizards see `wizard.sight` = 500).
 
-## Adopting items and fog in Lava Arena
+## Adopting items in Lava Arena
 
-Both are off unless a mode turns them on, so Lava Arena is unchanged. To use them there:
+Items are off unless a mode turns them on, so Lava Arena has none yet. To add them:
 
-- **Fog**: set `fogOfWar` in `createArenaWorld`'s config (a lobby toggle is one `field.bool`).
-  The bot already asks `vision.canSee`, and Homing Orb only locks on to wizards the caster's
-  team can see. Lava maps are small, so `unit.sight` would want to be around 450–550.
 - **Items**: give `lavaArenaDefinition` an `items` registry, put items in the between-rounds
   shop next to spells (with `itemOffer`), and handle `shop.item` messages in the match the way
   Hook Arena does. Spells that want to scale read modifier keys (`world.mod(caster,

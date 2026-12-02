@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Rng, type TeamSlot } from '@gandaland/engine';
+import { READY_CHECK_MS, Rng, type TeamSlot } from '@gandaland/engine';
 import { SERVER_MODES } from '../modes.js';
 import { FakeConnection, fakeSession } from '../test-utils.js';
 import { LobbyManager } from './lobby-manager.js';
@@ -289,6 +289,114 @@ describe('LobbyManager', () => {
     lobby.chat('alice', 'team', 'push left');
     expect(bob.conn.last('chat.message')).toMatchObject({ channel: 'team', text: 'push left' });
     expect(carol.conn.all('chat.message').some((m) => m.text === 'push left')).toBe(false);
+  });
+
+  it('with fog of war, sends each player what their team sees, and everything once out', async () => {
+    const { alice, bob } = setup();
+    const settings = { map: 'classic', fogOfWar: true };
+    await manager.create(alice.session, { name: 'f', modeId: 'lava-arena', settings });
+    const lobby = alice.session.lobby!;
+    await manager.join(bob.session, lobby.id, undefined);
+    lobby.setReady('bob', true);
+    lobby.start('alice');
+    const runner = lobby.matchRunner!;
+    const { world } = runner.controller;
+    const a = runner.controller.controlledUnit('alice')!;
+    const b = runner.controller.controlledUnit('bob')!;
+    // Further apart than a wizard can see.
+    world.teleport(a, { x: 450, y: 800 });
+    world.teleport(b, { x: 1150, y: 800 });
+    runner.step();
+    const seesBob = () => alice.conn.last('snapshot')!.entities.some((e) => e.id === b.id);
+    expect(alice.conn.last('snapshot')!.vision).toBeDefined();
+    expect(seesBob()).toBe(false);
+
+    world.kill(a, 'hazard:lava'); // alice is out of the round
+    runner.step();
+    expect(alice.conn.last('snapshot')!.vision).toBeUndefined();
+    expect(seesBob()).toBe(true);
+    // Bob is still in it: still in the fog.
+    expect(bob.conn.last('snapshot')!.vision).toBeDefined();
+    lobby.endMatch('alice');
+  });
+
+  describe('ready check', () => {
+    afterEach(() => vi.useRealTimers());
+
+    async function lobbyWithBot() {
+      const { alice, bob } = setup();
+      await manager.create(alice.session, { name: 'r', modeId: 'lava-arena', settings: {} });
+      const lobby = alice.session.lobby!;
+      await manager.join(bob.session, lobby.id, undefined);
+      lobby.addBot('alice');
+      const info = () => alice.conn.last('lobby.state')!.lobby;
+      const answerOf = (id: string) => info().members.find((m) => m.id === id)?.readyCheck;
+      const chat = () => bob.conn.all('chat.message').map((m) => m.text);
+      return { alice, bob, lobby, info, answerOf, chat };
+    }
+
+    it('asks everyone; answers set ready flags, and it ends once all have answered', async () => {
+      const { lobby, info, answerOf, chat } = await lobbyWithBot();
+      const bot = info().members.find((m) => m.bot)!;
+      expect(info().readyCheck).toBeNull();
+      expect(() => lobby.startReadyCheck('bob')).toThrow(/host/);
+
+      lobby.startReadyCheck('alice');
+      expect(info().readyCheck).toMatchObject({ startedBy: 'alice' });
+      expect(info().readyCheck!.msLeft).toBeGreaterThan(READY_CHECK_MS - 1000);
+      expect(answerOf('alice')).toBe('accepted'); // the host asked
+      expect(answerOf(bot.id)).toBe('accepted'); // bots are always ready
+      expect(answerOf('bob')).toBe('pending');
+      expect(chat()).toContain('Alice started a ready check');
+      expect(() => lobby.startReadyCheck('alice')).toThrow(/already running/);
+
+      lobby.setReady('bob', true); // Accept
+      expect(answerOf('bob')).toBe('accepted');
+      expect(info().readyCheck!.msLeft).toBe(0); // everyone answered: over
+      expect(chat()).toContain('Ready check: everyone is ready');
+      expect(info().startProblem).toBeNull();
+
+      // The answers stay, and follow later changes of mind.
+      lobby.setReady('bob', false);
+      expect(answerOf('bob')).toBe('declined');
+      lobby.setReady('bob', true);
+      lobby.start('alice');
+      expect(info().readyCheck).toBeNull();
+      expect(answerOf('bob')).toBeNull();
+      lobby.endMatch('alice');
+    });
+
+    it('counts no answer as declined when time runs out; latecomers are asked too', async () => {
+      vi.useFakeTimers();
+      const { lobby, info, answerOf, chat } = await lobbyWithBot();
+      lobby.setReady('bob', true);
+      lobby.startReadyCheck('alice');
+      expect(info().members.find((m) => m.id === 'bob')?.ready).toBe(false); // asked again
+      const carol = fakeSession('carol', 'Carol');
+      manager.connect(carol.session);
+      await manager.join(carol.session, lobby.id, undefined);
+      expect(answerOf('carol')).toBe('pending');
+
+      lobby.setReady('carol', false); // Decline
+      expect(answerOf('carol')).toBe('declined');
+      vi.advanceTimersByTime(READY_CHECK_MS - 1000);
+      expect(answerOf('bob')).toBe('pending');
+      vi.advanceTimersByTime(2000);
+      expect(answerOf('bob')).toBe('declined');
+      expect(info().readyCheck!.msLeft).toBe(0);
+      expect(chat()).toContain('Ready check: not ready: Bob, Carol');
+      expect(info().startProblem).not.toBeNull();
+    });
+
+    it('is forgotten when the settings change', async () => {
+      const { lobby, info, answerOf } = await lobbyWithBot();
+      lobby.startReadyCheck('alice');
+      lobby.updateSettings('alice', 'lava-arena', { rounds: 3 });
+      expect(info().readyCheck).toBeNull();
+      expect(answerOf('bob')).toBeNull();
+      lobby.startReadyCheck('alice'); // and can be started again
+      expect(answerOf('bob')).toBe('pending');
+    });
   });
 
   describe('bots', () => {

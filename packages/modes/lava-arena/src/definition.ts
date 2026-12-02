@@ -44,12 +44,13 @@ const fields = {
   }),
   allowTeamPick: field.bool({
     label: 'Players choose their team',
+    help: 'Players can switch teams in the lobby. Off: only the host moves players.',
     default: true,
     visibleIf: isTeams,
   }),
   friendlyFire: field.select({
     label: 'Friendly fire',
-    help: 'What your spells do to teammates.',
+    help: 'What your spells do to teammates. Off: nothing. Knockback only: they push them but deal no damage. Full: they hurt them too.',
     default: 'knockbackOnly',
     options: [
       { value: 'off', label: 'Off' },
@@ -105,6 +106,11 @@ const fields = {
     help: 'The more damage a wizard has taken, the further they fly.',
     default: LAVA_ARENA_CONFIG.physics.knockbackGrowth.enabled,
   }),
+  fogOfWar: field.bool({
+    label: 'Fog of war',
+    help: "You only see enemies near your own team's wizards. Once your team is out of the round, you watch the rest of it.",
+    default: LAVA_ARENA_CONFIG.fogOfWar,
+  }),
 };
 
 export const lavaArenaSettings = defineSettings(fields, {
@@ -128,6 +134,7 @@ export function configForSettings(
       ...base.physics,
       knockbackGrowth: { ...base.physics.knockbackGrowth, enabled: s.knockbackGrowth },
     },
+    fogOfWar: s.fogOfWar,
     rounds: { ...base.rounds, count: s.rounds, shopSeconds: s.shopTime },
     economy: { ...base.economy, roundIncome: s.roundGold },
   };

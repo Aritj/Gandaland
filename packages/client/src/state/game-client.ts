@@ -53,6 +53,8 @@ export class GameClient {
   readonly chat = signal<ChatMessage[]>([]);
   readonly inMatch = signal(false);
   readonly lastResult = signal<MatchResult | null>(null);
+  /** When the lobby's running ready check ends (`performance.now()` ms), or null. */
+  readonly readyCheckEndsAt = signal<number | null>(null);
   /** Set when a lobby join needs a password. */
   readonly passwordPrompt = signal<{ lobbyId: string; wrong: boolean } | null>(null);
   readonly toasts = signal<Toast[]>([]);
@@ -207,7 +209,12 @@ export class GameClient {
     conn.on('lobby.list', (m) => (this.lobbies.value = m.lobbies));
     conn.on('lobby.state', (m) => {
       const first = this.lobby.value?.id !== m.lobby.id;
-      this.lobby.value = m.lobby;
+      const check = m.lobby.readyCheck;
+      batch(() => {
+        this.lobby.value = m.lobby;
+        this.readyCheckEndsAt.value =
+          check && check.msLeft > 0 ? performance.now() + check.msLeft : null;
+      });
       if (first) {
         // Chat was cleared when we left the previous lobby; history for this one arrives
         // before this first state message, so don't clear it here.

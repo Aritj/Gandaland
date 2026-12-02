@@ -127,6 +127,7 @@ export class LavaArenaMatch implements MatchController {
         maxHp: config.wizard.maxHp,
         moveSpeed: config.wizard.moveSpeed,
         mass: config.wizard.mass,
+        sight: config.wizard.sight,
       }),
       this.spawns,
     );
@@ -211,6 +212,12 @@ export class LavaArenaMatch implements MatchController {
 
   controlledUnit(playerId: PlayerId): Unit | undefined {
     return this.units.get(playerId);
+  }
+
+  /** Under fog of war, a player whose whole team is out of the round watches all of it. */
+  seesEverything(playerId: PlayerId): boolean {
+    const teamId = this.units.get(playerId)?.teamId;
+    return ![...this.units.values()].some((u) => u.teamId === teamId && u.alive);
   }
 
   onModeMessage(playerId: PlayerId, name: string, payload: unknown): void {

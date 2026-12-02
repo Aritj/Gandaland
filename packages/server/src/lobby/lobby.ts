@@ -4,6 +4,7 @@ import {
   BOT_NAMES,
   NET_LIMITS,
   PLAYER_COLORS,
+  READY_CHECK_MS,
   Rng,
   type ChatMessage,
   type ErrorCode,
@@ -13,6 +14,7 @@ import {
   type MatchResult,
   type ModeRegistry,
   type PlayerId,
+  type ReadyCheckAnswer,
   type ServerGameMode,
   type ServerMessage,
   type TeamConfig,
@@ -38,6 +40,8 @@ interface Member {
   color: number;
   teamId: TeamId | null;
   ready: boolean;
+  /** Their answer to the current or last ready check (null: not asked). */
+  answer: ReadyCheckAnswer | null;
 }
 
 export interface LobbyHooks {
@@ -76,6 +80,12 @@ export class Lobby {
   private runner: MatchRunner | null = null;
   private matchCount = 0;
   private readonly rng = new Rng();
+  /** The current or last ready check; `timer` is null once it's over. */
+  private readyCheck: {
+    startedBy: PlayerId;
+    endsAt: number;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null = null;
 
   constructor(
     private readonly opts: LobbyOptions,
@@ -145,10 +155,20 @@ export class Lobby {
         ready: m.ready,
         away: m.session.away,
         bot: m.session.bot,
+        readyCheck: m.answer,
       })),
       inMatch: this.inMatch,
       startProblem: this.startProblem(),
+      readyCheck: this.readyCheck && {
+        startedBy: this.readyCheck.startedBy,
+        msLeft: this.readyCheck.timer ? Math.max(0, this.readyCheck.endsAt - Date.now()) : 0,
+      },
     };
+  }
+
+  /** Stop timers (the server is shutting down, or the lobby is gone). */
+  dispose(): void {
+    this.clearReadyCheck();
   }
 
   // ---- membership ---------------------------------------------------------------------------
@@ -156,7 +176,14 @@ export class Lobby {
   addMember(session: PlayerSession): void {
     const used = new Set([...this.members.values()].map((m) => m.color));
     const color = PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[0] ?? 0xffffff;
-    this.members.set(session.id, { session, color, teamId: null, ready: false });
+    this.members.set(session.id, {
+      session,
+      color,
+      teamId: null,
+      ready: false,
+      // Joining during a ready check: you're asked too.
+      answer: this.readyCheckRunning ? 'pending' : null,
+    });
     this.hostId ??= session.id;
     this.reconcileTeams();
     for (const msg of this.chatLog) session.send({ type: 'chat.message', ...msg });
@@ -196,6 +223,7 @@ export class Lobby {
       for (const bot of [...this.members.keys()]) this.members.delete(bot);
       this.runner?.stop();
       this.runner = null;
+      this.dispose();
       this.hooks.empty(this);
       return;
     }
@@ -210,7 +238,7 @@ export class Lobby {
       this.system(`${name} ${reason === 'kicked' ? 'was kicked' : 'left'}`);
     }
     this.reconcileTeams();
-    this.broadcastState();
+    if (!this.settleReadyCheck()) this.broadcastState();
   }
 
   /** Host: add a computer player (modes with `bots` only). Remove it with `kick`. */
@@ -229,7 +257,10 @@ export class Lobby {
     bot.lobby = this;
     this.addMember(bot);
     const member = this.members.get(bot.id);
-    if (member) member.ready = true; // bots are always ready
+    if (member) {
+      member.ready = true; // bots are always ready
+      if (member.answer) member.answer = 'accepted';
+    }
     this.broadcastState();
   }
 
@@ -251,8 +282,35 @@ export class Lobby {
       }
     }
     for (const m of this.members.values()) m.ready = m.session.bot;
+    this.clearReadyCheck(); // everyone's ready flags were just reset
     this.reconcileTeams();
     this.broadcastState();
+  }
+
+  /**
+   * Host: ask everyone whether they're ready. Each player gets a prompt; answering sets their
+   * `ready` flag. The host and bots count as accepted. Players who haven't answered after
+   * `READY_CHECK_MS` count as declined.
+   */
+  startReadyCheck(by: PlayerId): void {
+    this.requireHost(by);
+    this.requireNotInMatch();
+    if (this.readyCheckRunning) {
+      throw new LobbyError('ready_check_running', 'A ready check is already running');
+    }
+    this.clearReadyCheck();
+    for (const m of this.members.values()) {
+      const asked = !m.session.bot && m.session.id !== by;
+      m.answer = asked ? 'pending' : 'accepted';
+      if (asked) m.ready = false;
+    }
+    this.readyCheck = {
+      startedBy: by,
+      endsAt: Date.now() + READY_CHECK_MS,
+      timer: setTimeout(() => this.endReadyCheck(), READY_CHECK_MS),
+    };
+    this.system(`${this.member(by).session.name} started a ready check`);
+    if (!this.settleReadyCheck()) this.broadcastState();
   }
 
   movePlayer(by: PlayerId, target: PlayerId, teamId: TeamId | null): void {
@@ -317,6 +375,7 @@ export class Lobby {
       else runner.join(m.session.id, m.session.conn);
     }
     runner.start();
+    this.clearReadyCheck();
     this.system(`Match started: ${this.mode.name} (${this.mode.formatLabel(this.settings)})`);
     this.broadcastState();
   }
@@ -336,11 +395,13 @@ export class Lobby {
     this.assignTeam(by, teamId);
   }
 
+  /** Also the answer to a ready check (and changes it later on, too). */
   setReady(by: PlayerId, ready: boolean): void {
     this.requireNotInMatch();
     const m = this.member(by);
     m.ready = ready;
-    this.broadcastState();
+    if (m.answer) m.answer = ready ? 'accepted' : 'declined';
+    if (!this.settleReadyCheck()) this.broadcastState();
   }
 
   setColor(by: PlayerId, color: number): void {
@@ -393,6 +454,44 @@ export class Lobby {
     }
     this.system(result.reason === 'ended-by-host' ? 'The host ended the match' : 'Match over');
     this.broadcastState();
+  }
+
+  private get readyCheckRunning(): boolean {
+    return !!this.readyCheck?.timer;
+  }
+
+  /** Everyone has answered the running ready check: end it now. Returns whether it ended. */
+  private settleReadyCheck(): boolean {
+    if (!this.readyCheckRunning) return false;
+    if ([...this.members.values()].some((m) => m.answer === 'pending')) return false;
+    this.endReadyCheck();
+    return true;
+  }
+
+  /** Time's up (or everyone answered): no answer counts as declined. Answers stay shown. */
+  private endReadyCheck(): void {
+    const check = this.readyCheck;
+    if (!check?.timer) return;
+    clearTimeout(check.timer);
+    check.timer = null;
+    const notReady: string[] = [];
+    for (const m of this.members.values()) {
+      if (m.answer === 'pending') m.answer = 'declined';
+      if (m.answer === 'declined') notReady.push(m.session.name);
+    }
+    this.system(
+      notReady.length === 0
+        ? 'Ready check: everyone is ready'
+        : `Ready check: not ready: ${notReady.join(', ')}`,
+    );
+    this.broadcastState();
+  }
+
+  /** Forget the ready check (a match started, or the settings changed). */
+  private clearReadyCheck(): void {
+    if (this.readyCheck?.timer) clearTimeout(this.readyCheck.timer);
+    this.readyCheck = null;
+    for (const m of this.members.values()) m.answer = null;
   }
 
   private matchContext(): MatchContext {

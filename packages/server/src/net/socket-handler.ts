@@ -170,6 +170,8 @@ export function handleSocket(socket: WebSocket, ctx: SocketContext): void {
         return guarded(() => inLobby().arrangeTeams(s.id, msg.how));
       case 'lobby.setReady':
         return guarded(() => inLobby().setReady(s.id, msg.ready));
+      case 'lobby.readyCheck':
+        return guarded(() => inLobby().startReadyCheck(s.id));
       case 'lobby.setColor':
         return guarded(() => inLobby().setColor(s.id, msg.color));
       case 'lobby.kick':

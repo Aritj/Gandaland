@@ -294,8 +294,12 @@ export class MatchRunner {
       const terrainChanged = p.terrainVersion !== world.terrain.version;
       p.terrainVersion = world.terrain.version;
       const unit = this.controller.controlledUnit(p.id);
-      // Players without a unit spectate and see everything.
-      const view = unit ? viewFor(unit.teamId) : { entities: snapshotEntities(world), events };
+      // Players without a unit spectate and see everything (so may players the mode says are
+      // out, like a Lava Arena team that's out of the round).
+      const spectating = !unit || (this.controller.seesEverything?.(p.id) ?? false);
+      const view = spectating
+        ? { entities: snapshotEntities(world), events }
+        : viewFor(unit.teamId);
       p.conn.send({
         type: 'snapshot',
         tick: world.tick,

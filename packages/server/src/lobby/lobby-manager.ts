@@ -180,7 +180,10 @@ export class LobbyManager {
 
   shutdown(): void {
     if (this.listTimer) clearTimeout(this.listTimer);
-    for (const lobby of this.lobbies.values()) lobby.matchRunner?.stop();
+    for (const lobby of this.lobbies.values()) {
+      lobby.matchRunner?.stop();
+      lobby.dispose();
+    }
     for (const s of this.sessions) if (s.graceTimer) clearTimeout(s.graceTimer);
   }
 

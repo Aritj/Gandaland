@@ -21,6 +21,12 @@ export interface MatchController {
   onPlayerLeave(playerId: PlayerId): void;
   /** The unit a player commands with move/stop/cast, if any. */
   controlledUnit(playerId: PlayerId): Unit | undefined;
+  /**
+   * Should this player see everything, like a spectator, even though they have a unit? For
+   * fog of war in modes without respawns: a team that's out of the round can watch the rest.
+   * Default: they see what their team sees.
+   */
+  seesEverything?(playerId: PlayerId): boolean;
   /** Mode-specific client messages (validate `payload` yourself). */
   onModeMessage(playerId: PlayerId, name: string, payload: unknown): void;
   /** Advance rules and the world by one tick. Must call `world.step(dt)`. */

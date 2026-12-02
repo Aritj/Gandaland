@@ -25,7 +25,11 @@ const fields = {
     max: HOOK_ARENA_MAX_TEAM_SIZE,
     default: 2,
   }),
-  allowTeamPick: field.bool({ label: 'Players choose their team', default: true }),
+  allowTeamPick: field.bool({
+    label: 'Players choose their team',
+    help: 'Players can switch teams in the lobby. Off: only the host moves players.',
+    default: true,
+  }),
   killsToWin: field.int({
     label: 'Kills to win',
     help: 'The first team to this many kills wins.',

@@ -30,6 +30,7 @@ export function createArenaWorld(
       outOfBounds: config.physics.outOfBounds,
       knockbackGrowth: { ...config.physics.knockbackGrowth },
       killCreditWindow: config.killCreditWindowSeconds,
+      fogOfWar: config.fogOfWar,
       ...(seed !== undefined ? { seed } : {}),
     },
   });
@@ -41,7 +42,7 @@ export function createArenaWorld(
 
 export function spawnWizard(
   world: World,
-  opts: Omit<UnitOptions, 'radius' | 'maxHp' | 'moveSpeed' | 'mass'>,
+  opts: Omit<UnitOptions, 'radius' | 'maxHp' | 'moveSpeed' | 'mass' | 'sight'>,
   config: LavaArenaConfig = LAVA_ARENA_CONFIG,
 ): Unit {
   return world.spawnUnit({
@@ -51,6 +52,7 @@ export function spawnWizard(
     maxHp: config.wizard.maxHp,
     moveSpeed: config.wizard.moveSpeed,
     mass: config.wizard.mass,
+    sight: config.wizard.sight,
   });
 }
 

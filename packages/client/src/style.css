@@ -265,11 +265,78 @@ input[type='checkbox'] {
   color: var(--muted);
 }
 
+.settings-form .field {
+  position: relative;
+}
+
+/* The label, with its "i" right after the last word (even when the label wraps). */
+.field-head {
+  line-height: 1.35;
+}
+
+.field-head .info-tip {
+  display: inline-block;
+  margin-left: 6px;
+  vertical-align: -3px;
+}
+
 .field-bool {
   flex-direction: row-reverse;
   justify-content: flex-end;
   align-items: center;
   gap: 8px;
+}
+
+.field-bool .field-label {
+  cursor: pointer;
+}
+
+/* The "i" next to a setting, and the bubble that explains it (below the whole field). */
+.info-mark {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--muted);
+  background: none;
+  color: var(--muted);
+  font:
+    italic 600 11px / 14px Georgia,
+    serif;
+  text-align: center;
+  cursor: help;
+}
+
+.info-mark:hover,
+.info-mark:focus-visible,
+.info-mark[aria-expanded='true'] {
+  border-color: var(--accent-2);
+  color: var(--accent-2);
+}
+
+.info-bubble {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  /* It covers the next field: clicks go through to it. */
+  pointer-events: none;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #140d0b;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.info-tip:hover .info-bubble,
+.info-mark:focus-visible + .info-bubble,
+.info-bubble.open {
+  display: block;
 }
 
 .int-input {
@@ -425,6 +492,95 @@ input[type='checkbox'] {
 
 .member-menu {
   position: relative;
+}
+
+/* ---------- ready check ---------- */
+
+/* A player's answer: green (accepted), yellow (pending) or red (declined). */
+.ready-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0c0a09;
+}
+
+.ready-mark.accepted {
+  background: var(--ok);
+}
+
+.ready-mark.pending {
+  background: #facc15;
+  animation: ready-pending 1.2s ease-in-out infinite;
+}
+
+.ready-mark.declined {
+  background: var(--danger);
+  color: #fff;
+}
+
+@keyframes ready-pending {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.ready-check-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  border-color: #a16207;
+  background: rgba(250, 204, 21, 0.08);
+}
+
+.ready-check-prompt {
+  width: min(380px, 92vw);
+  border-color: #a16207;
+  text-align: center;
+}
+
+.ready-check-prompt .row {
+  justify-content: center;
+}
+
+.ready-check-time {
+  height: 6px;
+  margin: 14px 0 6px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.ready-check-time > div {
+  height: 100%;
+  background: #facc15;
+  transition: width 0.25s linear;
+}
+
+button.accept {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #fff;
+}
+
+button.accept:hover:not(:disabled) {
+  background: #22c55e;
+}
+
+button.decline {
+  color: #fca5a5;
+  border-color: #7f1d1d;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ready-mark.pending {
+    animation: none;
+  }
 }
 
 .menu {

@@ -3,6 +3,7 @@ import { PLAYER_COLORS, type LobbyInfo, type LobbyMemberInfo } from '@gandaland/
 import { CLIENT_MODES } from '../modes.js';
 import type { GameClient } from '../state/game-client.js';
 import { Chat } from './Chat.js';
+import { ReadyCheckBanner, ReadyCheckMark, ReadyCheckPrompt } from './ReadyCheck.js';
 import { SettingsForm } from './SettingsForm.js';
 import { cx, toCss } from './util.js';
 
@@ -12,6 +13,8 @@ export function LobbyRoom({ client, lobby }: { client: GameClient; lobby: LobbyI
   const mode = CLIENT_MODES.get(lobby.modeId);
   const self = lobby.members.find((m) => m.id === me);
   const result = client.lastResult.value;
+  const checkRunning = client.readyCheckEndsAt.value !== null;
+  const othersToAsk = lobby.members.some((m) => !m.bot && m.id !== me);
 
   return (
     <div class="screen">
@@ -128,6 +131,8 @@ export function LobbyRoom({ client, lobby }: { client: GameClient; lobby: LobbyI
             </div>
           )}
 
+          <ReadyCheckBanner client={client} lobby={lobby} />
+
           {lobby.format === 'teams' ? (
             <div class="teams">
               {lobby.teams.map((t) => {
@@ -212,6 +217,17 @@ export function LobbyRoom({ client, lobby }: { client: GameClient; lobby: LobbyI
                 >
                   Start match
                 </button>
+                <button
+                  disabled={checkRunning || !othersToAsk}
+                  title={
+                    othersToAsk
+                      ? 'Ask everyone whether they’re ready'
+                      : 'Nobody to ask yet (bots are always ready)'
+                  }
+                  onClick={() => client.send({ type: 'lobby.readyCheck' })}
+                >
+                  Ready check
+                </button>
                 {lobby.startProblem && <span class="muted">{lobby.startProblem}</span>}
               </>
             ) : (
@@ -230,6 +246,8 @@ export function LobbyRoom({ client, lobby }: { client: GameClient; lobby: LobbyI
 
         <Chat client={client} teams={lobby.format === 'teams'} />
       </div>
+
+      <ReadyCheckPrompt client={client} lobby={lobby} />
     </div>
   );
 }
@@ -256,7 +274,11 @@ function MemberRow(props: {
         </span>
       )}
       {member.bot && <span class="tag bot">bot</span>}
-      {!memberIsHost && !member.bot && member.ready && <span class="tag ready">ready</span>}
+      {member.readyCheck ? (
+        <ReadyCheckMark answer={member.readyCheck} />
+      ) : (
+        !memberIsHost && !member.bot && member.ready && <span class="tag ready">ready</span>
+      )}
       {member.away && (
         <span class="tag away" title="Lost connection; their place is held for a moment">
           reconnecting…
